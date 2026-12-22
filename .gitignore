@@ -6,3 +6,8 @@
 *.wav
 작업/
 !작업/.gitkeep
+*.zip
+완성/**
+!완성/.gitkeep
+효과음/**
+!효과음/.gitkeep
