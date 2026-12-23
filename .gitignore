@@ -11,3 +11,5 @@
 !완성/.gitkeep
 효과음/**
 !효과음/.gitkeep
+# 공개 저장소에 회사 로고·문구를 올리지 않음
+.claude/skills/*/assets/델리팜*
