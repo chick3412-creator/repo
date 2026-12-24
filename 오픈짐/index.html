@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>오픈짐</title>
-<meta name="claude:search" content="오픈짐은 빈 크로스핏 박스를 혼자 돌아다니며 운동해 보는 쿼터뷰 3D 미니게임이다. 캐릭터를 꾸미고 데드리프트, 박스점프, 로잉, 월볼을 버튼 하나로 해 보며 최고 기록을 화이트보드에 남긴다. 햇살이 드는 노란 배경의 로우폴리 체육관 디오라마. CrossFit open gym game, 체육관 운동 게임.">
+<meta name="claude:search" content="오픈짐은 빈 크로스핏 박스를 혼자 돌아다니며 운동해 보는 쿼터뷰 3D 미니게임이다. 매번 바뀌는 와드를 제한 시간 안에 깨면 다음 기구가 열린다. 데드리프트, 박스점프, 월볼, 로잉을 버튼 하나로 하고 최고 기록을 화이트보드에 남긴다. 햇살이 드는 노란 배경의 로우폴리 체육관 디오라마. CrossFit open gym game, 체육관 운동 게임.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&family=Nanum+Pen+Script&display=swap">
 <style>
@@ -63,6 +63,24 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
 #gauge.v i{left:5px;right:5px}#gauge.v u{left:-7px;right:-7px;height:9px;margin-bottom:-4px}
 #gauge.h i{top:5px;bottom:5px}#gauge.h u{top:-7px;bottom:-7px;width:9px;margin-left:-4px}
 #gauge.h span{position:absolute;top:42px;font-weight:700;font-size:14px;background:var(--chalk);border-radius:6px;padding:0 7px}
+#tags span.now{background:var(--red);color:#fff;font-size:16px;padding:4px 12px}
+#wod{position:fixed;left:calc(14px + var(--l));top:calc(14px + var(--t));background:var(--ink);color:#fff;border-radius:14px;padding:8px 14px 10px;pointer-events:none;min-width:128px}
+#wod b{display:block;font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}
+#wod.hurry{background:var(--red)}
+#wod ol{list-style:none;margin:4px 0 0;padding:0;font-size:14px;line-height:1.55}
+#wod li{opacity:.75}#wod li.on{opacity:1;font-weight:700}#wod li.ok{text-decoration:line-through;opacity:.55}
+#wod.small li:not(.on),#wod.small p{display:none}#wod p{margin:0;font-size:13px}
+#veil{position:fixed;inset:0;background:#1d1e2266;display:grid;place-items:center;padding:calc(16px + var(--t)) 16px calc(16px + var(--b));overflow-y:auto}
+#card{width:min(400px,100%);background:var(--chalk);border-radius:20px;padding:24px;display:grid;gap:14px}
+#card h2{font:400 38px/1.05 "Black Han Sans","IBM Plex Sans KR",sans-serif;margin:0}
+#card p{margin:0}
+#card ol{list-style:none;margin:0;padding:0;font-size:19px;font-weight:700}
+#card li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:2px solid #1d1e221f}
+#card li span:last-child{white-space:nowrap}
+#cap{display:flex;justify-content:space-between;align-items:baseline;font-weight:600}
+#cap b{font-size:34px;line-height:1;color:var(--red);font-variant-numeric:tabular-nums}
+#gift{background:var(--sun);border-radius:12px;padding:10px 14px;font-weight:700}
+#card .chip{background:#1d1e2214}
 #say{position:fixed;left:50%;top:calc(72px + var(--t));transform:translateX(-50%);font:400 clamp(27px,5.5vw,46px)/1.1 "Black Han Sans","IBM Plex Sans KR",sans-serif;
   color:#fff;background:var(--ink);padding:9px 20px;border-radius:12px;white-space:nowrap;pointer-events:none;opacity:0}
 #say.on{animation:pop 1.5s both}#say.pr{background:var(--red)}
@@ -72,7 +90,8 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
   #start h1{font-size:50px}#start legend{float:left;width:44px;line-height:44px;margin:0;font-size:15px}
   #start .opts{gap:5px}#start #o-hair button{padding:0 7px;font-size:14px;letter-spacing:-.03em}#start .opts button.sw{width:40px;height:40px}#start{gap:9px}#start .go{position:sticky;bottom:0}
 }
-@media (max-height:560px){#start{justify-content:flex-start;gap:12px}#start .go{position:sticky;bottom:0}#gauge.v{height:calc(100% - 250px);bottom:166px}#say{top:12px}#gauge.h{top:74px}}
+@media (max-aspect-ratio:1/1){#say.w{top:calc(192px + var(--t))}}
+@media (max-height:560px){#card{gap:8px;padding:16px 20px}#card h2{font-size:28px}#card li{padding:3px 0;font-size:16px}#start{justify-content:flex-start;gap:12px}#start .go{position:sticky;bottom:0}#gauge.v{height:calc(100% - 250px);bottom:166px}#say{top:12px}#gauge.h{top:74px}}
 @media (prefers-reduced-motion:reduce){#say.on{animation:show 1.5s both}@keyframes show{0%,85%{opacity:1}100%{opacity:0}}}
 </style>
 </head>
@@ -80,7 +99,7 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
 <canvas id="view" aria-label="오픈짐 게임 화면"></canvas>
 <div id="tags"></div>
 <div id="hint" hidden></div>
-<div id="top" hidden><button class="chip" id="dress">꾸미기</button><button class="chip" id="quit" hidden>그만하기</button></div>
+<div id="top" hidden><button class="chip" id="wbtn">와드</button><button class="chip" id="dress">꾸미기</button><button class="chip" id="giveup" hidden>포기</button><button class="chip" id="quit" hidden>그만하기</button></div>
 <div id="stick" hidden><i></i></div>
 <section id="work" hidden>
   <h2 id="wname"></h2><p id="wtip"></p>
@@ -89,9 +108,15 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
 </section>
 <div id="gauge" hidden></div>
 <button id="act" hidden></button>
+<div id="wod" hidden><b id="wtime"></b><p id="wround"></p><ol id="wlist"></ol></div>
+<div id="veil" hidden><section id="card" role="dialog" aria-labelledby="ctitle">
+  <h2 id="ctitle"></h2><p id="cnote"></p><ol id="clist"></ol>
+  <div id="cap"><span id="capname"></span><b id="captime"></b></div><p id="gift"></p>
+  <button class="go" id="cgo"></button><button class="chip" id="cfree"></button>
+</section></div>
 <div id="say" role="status"></div>
 <section id="start">
-  <div><h1>오픈짐</h1><p>오늘 박스엔 나 혼자. 하고 싶은 것부터 해요.</p></div>
+  <div><h1>오픈짐</h1><p>와드를 깨서 박스의 기구를 하나씩 열어요.</p></div>
   <fieldset><legend>머리</legend><div class="opts" id="o-hair"></div></fieldset>
   <fieldset><legend>피부</legend><div class="opts" id="o-skin"></div></fieldset>
   <fieldset><legend>상의</legend><div class="opts" id="o-top"></div></fieldset>
