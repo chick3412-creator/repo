@@ -1,0 +1,574 @@
+/* 오픈짐 — 1단계 맛보기판
+   순서: 도구 → 저장 → 장면 → 박스·기구 → 캐릭터 → 운동 4종 → 걷기·카메라 → 입력 → 반복 */
+{
+const $ = id => document.getElementById(id);
+if (!window.THREE) { $('enter').textContent = '3D를 불러오지 못했어요. 새로고침해 주세요'; throw new Error('three.js missing'); }
+const T = THREE, PI = Math.PI;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const mix = (a, b, t) => a + (b - a) * t;
+const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+T.ColorManagement.legacyMode = false;
+
+/* ───────── 저장: 이 기기에만 ───────── */
+const KEY = 'openGym.v1';
+const save = { look: { hair: 0, skin: 1, top: 0, bottom: 0 }, pr: {}, set: { dead: 60, box: 50 } };
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+  for (const k in save) Object.assign(save[k], s[k]);
+} catch (e) {}
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+
+/* ───────── 장면 ───────── */
+const SUN = '#f7c548';
+const renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true });
+renderer.outputEncoding = T.sRGBEncoding;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.setClearColor(SUN);
+const scene = new T.Scene();
+const cam = new T.PerspectiveCamera(30, 1, .5, 90);
+scene.add(new T.HemisphereLight('#eaf3ff', '#c79a6a', .72));
+const fill = new T.DirectionalLight('#dfe9ff', .28); fill.position.set(8, 6, 6); scene.add(fill);
+const sun = new T.DirectionalLight('#fff0cf', 1.25);
+sun.position.set(-17, 17, 9); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 13, bottom: -13, near: 1, far: 50 });
+sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
+scene.add(sun);
+
+const mats = {};
+const mat = c => c.isMaterial ? c : (mats[c] = mats[c] || new T.MeshLambertMaterial({ color: c }));
+const mesh = (g, c, x, y, z, p = scene) => {
+  const m = new T.Mesh(g, mat(c)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; p.add(m); return m;
+};
+const box = (w, h, d, c, x, y, z, p) => mesh(new T.BoxGeometry(w, h, d), c, x, y, z, p);
+const cyl = (r, h, c, x, y, z, p, r2 = r, n = 24) => mesh(new T.CylinderGeometry(r2, r, h, n), c, x, y, z, p);
+const ball = (r, c, x, y, z, p) => mesh(new T.SphereGeometry(r, 24, 18), c, x, y, z, p);
+const bar = (a, b, r, c, p) => { // 두 점을 잇는 봉
+  const m = cyl(r, a.distanceTo(b), c, 0, 0, 0, p, r, 12);
+  m.position.copy(a).add(b).multiplyScalar(.5);
+  m.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); return m;
+};
+const group = (x, z, yaw = 0) => { const g = new T.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; scene.add(g); return g; };
+const paint = (w, h, draw) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 8;
+  const redo = () => { g.clearRect(0, 0, w, h); draw(g, w, h); t.needsUpdate = true; }; redo();
+  return { t, redo };
+};
+const sign = (tex, w, h, x, y, z, p) => {
+  const m = mesh(new T.PlaneGeometry(w, h), new T.MeshLambertMaterial({ map: tex, transparent: true }), x, y, z, p);
+  m.castShadow = false; return m;
+};
+
+const C = { wall: '#efe9dc', blue: '#2a63bd', steel: '#b9bec6', dark: '#2a2c31', wood: '#d9a566', wood2: '#c08a4c', red: '#d2322b', yellow: '#f2b81f', green: '#2f9a4f' };
+const solid = []; // 못 지나가는 네모 [x0,x1,z0,z1]
+
+/* ───────── 박스 건물 ───────── */
+{
+  const f = paint(1024, 1024, (g, w, h) => {
+    g.fillStyle = '#6d7077'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) {
+      g.fillStyle = ['#7f828a', '#5c5f66', '#8f929a', '#4e6f9f'][i % 4];
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    g.strokeStyle = '#55585f'; g.lineWidth = 3; g.strokeRect(0, 0, w, h);
+  });
+  f.t.wrapS = f.t.wrapT = T.RepeatWrapping; f.t.repeat.set(6, 14 / 3);
+  const floor = mesh(new T.PlaneGeometry(18, 14), new T.MeshLambertMaterial({ map: f.t }), 0, 0, 0);
+  floor.rotation.x = -PI / 2; floor.castShadow = false;
+  box(18.6, .5, 14.6, '#3c3e44', 0, -.26, 0);
+  // 뒷벽
+  box(18.6, 5, .3, C.wall, 0, 2.5, -7.15);
+  box(18.6, 1.25, .04, C.blue, 0, .625, -6.99).castShadow = false;
+  // 왼쪽 벽: 셔터문을 비워 둠
+  const L = (z0, z1, y0, y1, c = C.wall, w = .3, x = -9.15) => box(w, y1 - y0, z1 - z0, c, x, (y0 + y1) / 2, (z0 + z1) / 2);
+  L(-7.3, -1.8, 0, 5); L(3.8, 7.3, 0, 5); L(-1.8, 3.8, 4.1, 5);
+  L(-7, -1.8, 0, 1.25, C.blue, .04, -8.99); L(3.8, 7, 0, 1.25, C.blue, .04, -8.99);
+  L(-1.95, -1.8, 0, 4.1, C.dark, .4); L(3.8, 3.95, 0, 4.1, C.dark, .4);
+  const roll = cyl(.36, 5.7, C.steel, -8.75, 4.25, 1); roll.rotation.x = PI / 2;
+  for (let i = 0; i < 4; i++) box(.05, .13, 5.5, i % 2 ? '#a5abb4' : C.steel, -9, 3.92 - i * .13, 1);
+  // 문밖
+  box(3.2, .3, 8.6, '#d8cfbd', -10.9, -.2, 1);
+  for (const z of [-2.4, 4.4]) {
+    cyl(.34, .6, '#b8583a', -10.4, .25, z, scene, .44); cyl(.05, .9, '#80552f', -10.4, .9, z);
+    ball(.55, '#4d9a4a', -10.4, 1.6, z).scale.y = 1.15; ball(.36, '#62b058', -10.1, 1.95, z + .2);
+  }
+  // 천장 트러스 두 줄: 그림자가 바닥에 떨어짐
+  for (const y of [4.55, 4.9]) bar(V(-9, y, -6.7), V(9, y, -6.7), .05, C.dark);
+}
+{ // 파란 잔디 레인
+  const t = paint(1024, 128, (g, w, h) => { g.fillStyle = '#2f68bd'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? '#3b77cf' : '#2559a6'; g.fillRect(Math.random() * w, Math.random() * h, 1, 5); }
+    g.fillStyle = '#fff'; g.fillRect(0, 5, w, 5); g.fillRect(0, h - 10, w, 5); for (let i = 1; i < 10; i++) g.fillRect(i * w / 10, 5, 5, i === 5 ? h - 10 : 28); });
+  const m = mesh(new T.PlaneGeometry(11, 1.4), new T.MeshLambertMaterial({ map: t.t }), 3.2, .006, 2.6); m.rotation.x = -PI / 2; m.castShadow = false;
+}
+const lettering = paint(1024, 300, g => {
+  g.fillStyle = C.blue; g.font = '250px "Black Han Sans",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('오픈짐', 512, 160);
+});
+sign(lettering.t, 5.4, 1.58, 1.7, 3.95, -6.98);
+const clock = paint(512, 160, (g, w, h) => {
+  g.fillStyle = '#17181b'; g.fillRect(0, 0, w, h); g.fillStyle = '#ff5a43'; g.font = '700 130px "IBM Plex Sans KR",monospace';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const d = new Date(); g.fillText(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), w / 2, h / 2 + 6);
+});
+sign(clock.t, 1.7, .53, -4.8, 3.9, -6.96);
+setInterval(clock.redo, 15000);
+
+/* 화이트보드 */
+const fmtTime = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
+const REC = [['dead', '데드리프트', v => v + ' kg'], ['box', '박스점프', v => v + ' cm'], ['row', '로잉 250m', fmtTime], ['wall', '월볼 연속', v => v + '개']];
+const board = paint(1024, 640, (g, w, h) => {
+  g.fillStyle = '#fbfcfd'; g.fillRect(0, 0, w, h);
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  const pen = '"Nanum Pen Script","IBM Plex Sans KR",cursive';
+  g.fillStyle = C.red; g.font = '112px ' + pen; g.fillText('내 PR', 60, 82);
+  g.strokeStyle = C.red; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.moveTo(58, 142); g.quadraticCurveTo(170, 128, 300, 144); g.stroke();
+  REC.forEach(([k, n, f], i) => {
+    const y = 212 + i * 108; g.textAlign = 'left'; g.fillStyle = '#23252b'; g.font = '88px ' + pen; g.fillText(n, 60, y);
+    g.textAlign = 'right'; const v = save.pr[k]; g.fillStyle = v == null ? '#8a8f99' : C.blue; g.fillText(v == null ? '아직' : f(v), w - 60, y);
+  });
+});
+box(3.7, 2.35, .08, C.steel, 1.7, 2, -6.93); sign(board.t, 3.5, 2.19, 1.7, 2, -6.87); box(3, .05, .16, C.steel, 1.7, .84, -6.82);
+[C.red, C.blue, C.dark].forEach((c, i) => { cyl(.025, .2, c, 1 + i * .3, .89, -6.8).rotation.z = PI / 2; });
+
+/* ───────── 기구 (뼈대는 자리의 앞쪽 = +z) ───────── */
+// 데드리프트
+const gDead = group(-4.6, 1.3, 0);
+box(1.7, .06, 2.7, C.wood, 0, .03, .1, gDead);
+for (const s of [-1, 1]) box(.95, .06, 2.7, '#2f3136', s * 1.325, .03, .1, gDead);
+for (let i = -2; i <= 2; i++) box(.012, .004, 2.7, C.wood2, i * .34, .062, .1, gDead).castShadow = false;
+const PLATE = [[25, C.red, .085], [20, C.blue, .075], [15, C.yellow, .06], [10, C.green, .05], [5, '#f2f2ee', .032]];
+const lathe = r => { const m = new T.CylinderGeometry(r, r, 1, 32); m.rotateZ(PI / 2); return m; };
+const gPlate = lathe(.25), gHub = lathe(.075);
+const barbell = new T.Group(); gDead.add(barbell);
+{
+  cyl(.017, 1.5, C.steel, 0, 0, 0, barbell).rotation.z = PI / 2;
+  for (const s of [-1, 1]) { cyl(.03, .5, '#d5d9df', s * .98, 0, 0, barbell).rotation.z = PI / 2; cyl(.045, .03, C.steel, s * .73, 0, 0, barbell).rotation.z = PI / 2; }
+}
+const plates = new T.Group(); barbell.add(plates);
+const load = kg => {
+  plates.clear(); let left = (kg - 20) / 2, x = .75;
+  for (const [w, c, th] of PLATE) while (left >= w) {
+    left -= w;
+    for (const s of [-1, 1]) {
+      const p = mesh(gPlate, c, s * (x + th / 2), 0, 0, plates); p.scale.x = th * .92;
+      const h = mesh(gHub, C.steel, s * (x + th / 2), 0, 0, plates); h.scale.x = th * 1.05;
+    }
+    x += th;
+  }
+};
+const BAR0 = V(0, .31, .2); barbell.position.copy(BAR0); load(save.set.dead);
+solid.push([-5.85, -3.35, 1.3, 1.72]);
+// 원판 꽂이
+{
+  const g = group(-7.9, -2.6, 0); box(.9, .08, 1.5, C.dark, 0, .06, 0, g);
+  PLATE.slice(0, 4).forEach(([, c], i) => { for (const s of [-1, 1]) { const p = mesh(gPlate, c, s * .2, .35, -.55 + i * .36, g); p.scale.x = .1; p.rotation.y = PI / 2 * .0; } });
+  solid.push([-8.4, -7.4, -3.4, -1.8]);
+}
+// 박스점프
+const gBox = group(3.2, .7, PI / 2), BZ = 1.15;
+box(1, .5, .86, C.wood, 0, .25, BZ, gBox);
+for (const s of [-1, 1]) { box(1.01, .035, .03, C.wood2, 0, .47, BZ + s * .42, gBox); box(.2, .07, .87, '#4a3017', 0, .36, BZ, gBox).scale.z = 1.004; }
+const stack = new T.Group(); gBox.add(stack);
+const gStack = new T.CylinderGeometry(.42, .42, .05, 32);
+const CM = .011, boxTop = cm => cm === 50 ? .5 : .5 + (cm - 50) * CM; // 1cm = 0.011칸
+const pile = cm => {
+  stack.clear();
+  for (let i = 0, n = (cm - 50) / 5; i < n; i++) { const p = mesh(gStack, [C.red, C.blue, C.yellow, C.green][i % 4], 0, .5 + (i + .5) * .055, BZ, stack); p.scale.y = 1; }
+};
+pile(save.set.box);
+solid.push([3.92, 4.78, .2, 1.2]);
+const arc = new T.Group(); gBox.add(arc); arc.visible = false;
+const dotM = new T.MeshBasicMaterial({ color: '#ffffff' }), apexM = new T.MeshBasicMaterial({ color: C.red });
+for (let i = 0; i < 15; i++) { const d = new T.Mesh(new T.SphereGeometry(i === 7 ? .085 : .036, 12, 10), i === 7 ? apexM : dotM); arc.add(d); }
+const band = new T.Mesh(new T.BoxGeometry(1, 1, .9), new T.MeshBasicMaterial({ color: '#3fce69', transparent: true, opacity: .5, depthWrite: false })); arc.add(band);
+// 로잉
+const gRow = group(0, 4.3, PI / 2);
+{
+  box(.09, .07, 2.1, C.steel, 0, .36, -.1, gRow); box(.5, .05, .08, C.dark, 0, .04, -1.05, gRow); box(.07, .33, .07, C.dark, 0, .19, -1.05, gRow);
+  box(.55, .05, .08, C.dark, 0, .04, 1.05, gRow); box(.09, .35, .09, C.dark, 0, .2, .98, gRow);
+  const w = cyl(.38, .2, C.dark, 0, .56, 1.12, gRow); w.rotation.z = PI / 2; const w2 = cyl(.3, .22, '#4a4d55', 0, .56, 1.12, gRow); w2.rotation.z = PI / 2;
+  bar(V(0, .8, 1), V(0, 1.2, .88), .025, C.dark, gRow); const m = box(.26, .2, .04, C.dark, 0, 1.25, .86, gRow); m.rotation.x = .2; box(.2, .13, .01, '#bcd3b0', 0, 1.25, .835, gRow).rotation.x = .2;
+  for (const s of [-1, 1]) { const p = box(.14, .32, .03, '#4a4d55', s * .15, .42, .5, gRow); p.rotation.x = .75; }
+}
+const fan = new T.Group(); fan.position.set(.12, .56, 1.12); gRow.add(fan);
+for (let i = 0; i < 6; i++) { const b = box(.01, .48, .05, C.steel, 0, 0, 0, fan); b.rotation.x = i * PI / 6; b.castShadow = false; }
+const seat = box(.3, .06, .26, '#17181b', 0, .45, -.3, gRow);
+const handle = cyl(.02, .5, '#17181b', 0, .78, .72, gRow); handle.rotation.z = PI / 2;
+const chain = box(.012, .012, 1, C.steel, 0, .7, .9, gRow); chain.castShadow = false;
+solid.push([-1.15, 1.55, 4, 4.6]);
+// 월볼
+const gWall = group(6.5, -5.65, PI), TZ = 1.28, TY = 3.35;
+{
+  const t = cyl(.34, .03, C.red, 0, TY, TZ + .02, gWall); t.rotation.x = PI / 2; const u = cyl(.25, .035, '#fff', 0, TY, TZ + .015, gWall); u.rotation.x = PI / 2; const v = cyl(.12, .04, C.red, 0, TY, TZ + .01, gWall); v.rotation.x = PI / 2;
+}
+const makeBall = (p, x, y, z, c = '#23252a') => { const g = new T.Group(); g.position.set(x, y, z); p.add(g); ball(.185, c, 0, 0, 0, g); const r = mesh(new T.TorusGeometry(.184, .012, 8, 32), C.yellow, 0, 0, 0, g); r.rotation.x = PI / 2; return g; };
+const wb = makeBall(gWall, 0, .185, .5);
+{ // 공 선반
+  box(1.7, .05, .42, C.dark, 7.9 - .1, .3, -6.72); box(1.7, .05, .42, C.dark, 7.8, .9, -6.72);
+  for (const x of [6.98, 8.62]) box(.06, 1.3, .42, C.dark, x, .65, -6.72);
+  [7.3, 7.8, 8.3].forEach((x, i) => { makeBall(scene, x, .51, -6.7, [C.dark, C.blue, C.dark][i]); if (i < 2) makeBall(scene, x + .2, 1.11, -6.7, [C.red, C.dark][i]); });
+  solid.push([6.9, 8.7, -7, -6.4]);
+}
+/* 다음 단계 기구들: 모형만 */
+{ // 풀업 철봉
+  const R = '#24262b', y = 2.75;
+  for (const x of [-7.2, -4.8, -2.4]) { box(.11, y + .1, .11, R, x, y / 2, -5.3); bar(V(x, y, -7), V(x, y, -5.3), .045, R); solid.push([x - .1, x + .1, -5.4, -5.2]); }
+  bar(V(-7.2, y, -5.3), V(-2.4, y, -5.3), .03, C.steel); bar(V(-7.2, y - .25, -6.3), V(-2.4, y - .25, -6.3), .03, C.steel);
+  for (const [x, c] of [[-6.6, C.red], [-6.3, C.green], [-3.2, C.yellow]]) { const t = mesh(new T.TorusGeometry(.42, .022, 8, 30), c, x, y - .45, -5.3); t.scale.x = .16; }
+}
+{ // 에어바이크
+  const g = group(4.2, 4.5, PI / 2 + .25); box(.6, .05, .08, C.dark, 0, .04, -.5, g); box(.6, .05, .08, C.dark, 0, .04, .6, g); box(.1, .1, 1.1, C.dark, 0, .14, .05, g);
+  const w = cyl(.42, .12, C.dark, 0, .58, .5, g); w.rotation.z = PI / 2; const w2 = cyl(.34, .14, C.steel, 0, .58, .5, g); w2.rotation.z = PI / 2; const w3 = cyl(.08, .18, C.red, 0, .58, .5, g); w3.rotation.z = PI / 2;
+  bar(V(0, .15, -.2), V(0, .9, -.34), .035, C.dark, g); box(.24, .08, .3, '#17181b', 0, .95, -.36, g);
+  for (const s of [-1, 1]) { bar(V(s * .2, .35, .3), V(s * .22, 1.35, .08 + s * .12), .02, C.steel, g); bar(V(s * .22, 1.35, .08 + s * .12), V(s * .22, 1.36, -.06 + s * .12), .028, '#17181b', g); }
+  solid.push([3.5, 5, 4.1, 4.9]);
+}
+{ // 케틀벨
+  [[C.blue, .15], [C.yellow, .17], [C.green, .19], [C.red, .21]].forEach(([c, r], i) => {
+    const z = -6 + i * .62; ball(r, C.dark, -8.4, r * .92, z); const b = cyl(r * 1.02, .05, c, -8.4, r, z); const h = mesh(new T.TorusGeometry(r * .62, .028, 8, 24), C.dark, -8.4, r * 1.95, z); h.scale.y = .9; h.rotation.y = PI / 2;
+  }); solid.push([-8.7, -8.1, -6.3, -3.9]);
+}
+for (const [i, c] of [C.red, C.dark, C.blue].entries()) { // 줄넘기
+  const z = 4.9 + i * .5; cyl(.025, .2, C.steel, -8.9, 2.3, z).rotation.z = PI / 2;
+  const t = mesh(new T.TorusGeometry(.4, .013, 6, 30), c, -8.86, 1.88, z); t.rotation.y = PI / 2; t.scale.x = .32;
+}
+{ // 초크통, 스피커, 벤치
+  cyl(.27, .5, '#e8e8e4', -2.2, .25, -.6, scene, .32); cyl(.29, .03, '#fff', -2.2, .5, -.6); box(.17, .1, .12, '#fff', -2.13, .56, -.55).rotation.y = .5; solid.push([-2.5, -1.9, -.9, -.3]);
+  box(.62, .06, .5, C.wood, 4.5, .62, -6.55); for (const a of [-1, 1]) for (const b of [-1, 1]) box(.05, .6, .05, C.wood2, 4.5 + a * .26, .3, -6.55 + b * .2);
+  box(.52, .75, .4, '#17181b', 4.5, 1.03, -6.55); for (const [y, r] of [[.87, .17], [1.22, .09]]) { const s = cyl(r, .03, '#565a63', 4.5, y, -6.34); s.rotation.x = PI / 2; } solid.push([4.1, 4.9, -6.9, -6.2]);
+  box(.5, .07, 2, C.wood, -8.1, .46, 5.6); for (const s of [-1, 1]) box(.42, .44, .08, C.dark, -8.1, .22, 5.6 + s * .75); solid.push([-8.4, -7.8, 4.6, 6.6]);
+  cyl(.06, .26, '#49a4c9', -8.1, .63, 5.1); const tw = box(.4, .05, .5, '#fff', -8.1, .52, 5.9);
+  cyl(.05, .26, C.red, -1.6, .13, 5.4);
+}
+
+/* ───────── 캐릭터: 관절 위치를 계산해서 어떤 기구든 손발이 닿게 ───────── */
+const LOOK = {
+  hair: ['짧은 머리', '포니테일', '단발', '똥머리', '밴드'],
+  skin: ['#ffdcc2', '#f2bf98', '#d99a6c', '#a56a43', '#6b4129'],
+  top: ['#ffffff', '#d2322b', '#f2b81f', '#2f9a4f', '#2a63bd', '#26282d'],
+  bottom: ['#26282d', '#5d6673', '#2a63bd', '#7a3b8f', '#d9673a', '#e9e3d4'],
+};
+const M = { skin: new T.MeshLambertMaterial(), top: new T.MeshLambertMaterial(), bottom: new T.MeshLambertMaterial(), hair: new T.MeshLambertMaterial({ color: '#3a251a', side: T.DoubleSide }) };
+const me = new T.Group(); scene.add(me);
+const cap = (r, l, m) => mesh(new T.CapsuleGeometry(r, l, 6, 16), m, 0, 0, 0, me);
+const UA = .31, LA = .31, TH = .42, SH = .4;
+const body = new T.Group(); me.add(body); // 원점 = 골반
+{ const t = mesh(new T.CapsuleGeometry(.215, .3, 8, 20), M.top, 0, .3, 0, body); t.scale.set(1.18, 1, .92); const h = mesh(new T.SphereGeometry(.225, 20, 16), M.bottom, 0, .03, 0, body); h.scale.set(1.16, .85, .98); }
+const head = new T.Group(); body.add(head);
+ball(.29, M.skin, 0, 0, 0, head).scale.set(1, .97, .96);
+const eyes = [-1, 1].map(s => { const e = ball(.034, '#1d1e22', s * .1, .01, .268, head); e.scale.set(1, 1.35, .5); e.castShadow = false; const c = ball(.045, '#f08a7a', s * .17, -.075, .222, head); c.scale.set(1, .6, .3); c.castShadow = false; ball(.05, M.skin, s * .285, -.02, 0, head); return e; });
+const mouth = ball(.03, '#8a3a30', 0, -.1, .262, head); mouth.scale.set(1.3, .45, .3); mouth.castShadow = false;
+const hairs = LOOK.hair.map((_, i) => {
+  const g = new T.Group(); head.add(g);
+  const shell = (r, to, tilt, y = .012) => { const m = mesh(new T.SphereGeometry(r, 28, 18, 0, PI * 2, 0, to), M.hair, 0, y, -.01, g); m.rotation.x = tilt; return m; };
+  if (i < 4) shell(.315, PI * .5, -.42);
+  if (i === 0) { shell(.31, PI * .56, -.75); const f = ball(.13, M.hair, .07, .27, .13, g); f.scale.set(1.5, .5, .8); }
+  if (i === 1) { ball(.07, C.red, 0, .16, -.31, g); const t = mesh(new T.CapsuleGeometry(.085, .26, 6, 14), M.hair, 0, -.02, -.4, g); t.rotation.x = .28; }
+  if (i === 2) { const b = mesh(new T.CylinderGeometry(.312, .335, .3, 28, 1, true, PI * .34, PI * 1.32), M.hair, 0, -.1, -.01, g); b.castShadow = true; }
+  if (i === 3) { ball(.14, M.hair, 0, .34, -.1, g); }
+  if (i === 4) { shell(.302, PI * .46, -.35, .005); const t = mesh(new T.TorusGeometry(.292, .035, 8, 32), C.red, 0, .1, 0, g); t.rotation.x = PI / 2 - .14; t.scale.z = 1.3; }
+  return g;
+});
+const limbs = [-1, 1].map(s => ({ s, ua: cap(.068, UA, M.skin), sl: cap(.092, .12, M.top), la: cap(.06, LA, M.skin), hand: ball(.082, M.skin, 0, 0, 0, me), th: cap(.098, TH, M.skin), sh: cap(.122, .17, M.bottom), shin: cap(.078, SH, M.skin),
+  shoe: (() => { const g = new T.Group(); me.add(g); const a = mesh(new T.CapsuleGeometry(.092, .15, 6, 14), '#f4f4f0', 0, 0, .05, g); a.rotation.x = PI / 2; a.scale.y = 1.05; box(.18, .04, .32, C.red, 0, -.065, .05, g); return g; })() }));
+const dress = () => {
+  const l = save.look; for (const k of ['skin', 'top', 'bottom']) M[k].color.set(LOOK[k][l[k]] || LOOK[k][0]);
+  hairs.forEach((h, i) => h.visible = i === l.hair);
+};
+dress();
+const UP = V(0, 1, 0), tv = V(), tw = V(), kn = V();
+const between = (m, a, b, k = .5) => { tv.subVectors(b, a); m.position.copy(a).addScaledVector(tv, k); m.quaternion.setFromUnitVectors(UP, tv.normalize()); };
+const joint = (a, b, l1, l2, pole, out) => { // 두 마디 관절: b는 닿는 거리로 당겨짐
+  tw.subVectors(b, a); let d = tw.length(); const mx = (l1 + l2) * .999; if (d > mx) { b.copy(a).addScaledVector(tw, mx / d); d = mx; } tw.normalize();
+  const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  out.copy(pole).addScaledVector(tw, -pole.dot(tw)).normalize().multiplyScalar(h).add(a).addScaledVector(tw, x);
+};
+// 자세 = 숫자 배열: 골반 y,z, 숙임, 고개, 왼손xyz, 오른손xyz, 왼발xyz, 오른발xyz, 팔꿈치 방향 y,z
+const pose = (py, pz, lean, nod, hl, hr, fl, fr, ey = -.3, ez = -1) => [py, pz, lean, nod, ...hl, ...hr, ...fl, ...fr, ey, ez];
+const FL = [-.17, .1, 0], FR = [.17, .1, 0];
+const both = (x, y, z) => [[-x, y, z], [x, y, z]];
+let now = pose(.86, 0, 0, 0, ...both(.38, .82, .04), FL, FR);
+const setPose = (to, k) => { now = now.map((v, i) => mix(v, to[i], k)); };
+const A = V(), B = V(), H = V(), P = V();
+const drawBody = () => {
+  const [py, pz, lean, nod] = now;
+  body.position.set(0, py, pz); body.rotation.x = lean;
+  head.position.set(0, .85, .02); head.rotation.x = nod;
+  for (const [i, L] of limbs.entries()) {
+    const s = L.s, h = 4 + i * 3, f = 10 + i * 3;
+    A.set(s * .27, .49, 0).applyAxisAngle(V(1, 0, 0), lean).add(body.position);
+    H.set(now[h], now[h + 1], now[h + 2]); P.set(s * .45, now[16], now[17]).normalize(); joint(A, H, UA, LA, P, kn);
+    between(L.ua, A, kn); between(L.sl, A, kn, .26); between(L.la, kn, H); L.hand.position.copy(H);
+    A.set(s * .125, 0, 0).add(body.position); B.set(now[f], now[f + 1], now[f + 2]); P.set(s * .3, .15, 1).normalize(); joint(A, B, TH, SH, P, kn);
+    between(L.th, A, kn); between(L.sh, A, kn, .3); between(L.shin, kn, B); L.shoe.position.copy(B); L.shoe.rotation.set(now[f + 1] > .13 && !work ? .3 : 0, s * .12, 0);
+  }
+};
+const stand = t => pose(.86 + Math.sin(t * 2.2) * .008, 0, .02, 0, ...both(.37, .84, .05), FL, FR);
+const walk = (p, k) => { const a = Math.sin(p) * .27 * k, u = Math.max(0, Math.cos(p)) * .13 * k, w = Math.max(0, -Math.cos(p)) * .13 * k;
+  return pose(.84 + Math.abs(Math.sin(p)) * -.03 + .01, 0, .1 * k, -.05, [-.36, .88, -a * 1.1 + .06], [.36, .88, a * 1.1 + .06], [-.13, .1 + u, a], [.13, .1 + w, -a]); };
+const squat = (d, hands, lean = .62, ey, ez) => pose(mix(.86, .43, d), mix(0, -.24, d), mix(.02, lean, d), -mix(0, .4, d), ...hands, [-.22, .1, 0], [.22, .1, 0], ey, ez);
+const tired = t => pose(.72, -.12, .75, .1, ...both(.24, .62, .2), [-.22, .1, 0], [.22, .1, 0], .2, -.2);
+const cheer = t => pose(.86 + Math.abs(Math.sin(t * 9)) * .07, 0, -.06, -.15, ...both(.5, 1.88, .05), FL, FR, -.2, .3);
+
+/* ───────── 가루·땀·축하 조각 ───────── */
+const bits = Array.from({ length: 70 }, () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial()); m.visible = false; m.life = 0; m.v = V(); scene.add(m); return m; });
+let bi = 0;
+const puff = (at, n, colors, { up = 2, out = 1.4, size = .07, life = .7 } = {}) => {
+  if (calm) n = Math.min(n, 4);
+  for (let i = 0; i < n; i++) { const b = bits[bi++ % bits.length], a = Math.random() * PI * 2, o = out * (.4 + Math.random() * .6);
+    b.position.copy(at); b.v.set(Math.cos(a) * o, up * (.5 + Math.random() * .7), Math.sin(a) * o); b.material.color.set(colors[i % colors.length]); b.scale.setScalar(size * (.6 + Math.random() * .8)); b.life = life * (.7 + Math.random() * .6); b.visible = true; }
+};
+const DUST = ['#fff', '#e6e2d8'], PARTY = [C.red, C.blue, C.yellow, C.green, '#fff'];
+let shake = 0;
+
+/* ───────── 화면 글 ───────── */
+let sayT;
+const say = (t, pr) => { const e = $('say'); e.textContent = t; e.className = ''; void e.offsetWidth; e.className = 'on' + (pr ? ' pr' : ''); };
+const gauge = (kind, zones = [], notes = '') => { const g = $('gauge'); g.hidden = !kind; if (!kind) return; g.className = kind; g.innerHTML = '<i></i><i class="r"></i><u></u>' + notes;
+  const is = g.querySelectorAll('i'); is.forEach((e, i) => { const z = zones[i]; e.hidden = !z; if (z) { const lo = z[0] * 100 + '%', sz = (z[1] - z[0]) * 100 + '%'; kind === 'v' ? (e.style.bottom = lo, e.style.height = sz) : (e.style.left = lo, e.style.width = sz); } }); };
+const mark = v => { const u = $('gauge').querySelector('u'); if (u) u.style[$('gauge').className === 'v' ? 'bottom' : 'left'] = clamp(v) * 100 + '%'; };
+const record = (k, v, less) => { const o = save.pr[k]; if (o != null && (less ? v >= o : v <= o)) return false; save.pr[k] = v; store(); board.redo(); puff(me.getWorldPosition(V()).add(V(0, 2.1, 0)), 40, PARTY, { up: 4, out: 2.4, size: .1, life: 1.4 }); return true; };
+const setText = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
+const showVal = () => { setText('val', work.val()); const r = REC.find(r => r[0] === work.k), v = save.pr[work.k]; setText('best', v == null ? '아직 기록이 없어요' : '내 PR ' + r[2](v)); if (work.step) { $('less').disabled = work.cur() <= work.min; $('more').disabled = work.cur() >= work.max; } };
+
+/* ───────── 운동 4종 ───────── */
+let work = null, held = false, st = {}, clockT = 0;
+const world = (g, x, y, z) => g.localToWorld(V(x, y, z));
+const root = (g, x = 0, y = 0, z = 0) => { me.position.copy(world(g, x, y, z)); me.rotation.set(0, g.rotation.y, 0); };
+
+const dead = {
+  k: 'dead', name: '데드리프트', g: gDead, at: [-4.6, .9], r: 2, out: [-4.6, .55], look: [0, .85, 0], dist: 7.6,
+  tip: '꾹 눌러 들어 올리고, 초록 칸에서 손을 떼요.', btn: '당기기', step: 10, min: 40, max: 250,
+  cur: () => save.set.dead, val: () => save.set.dead + ' kg',
+  change(d) { if (st.ph !== 'ready') return; save.set.dead = clamp(save.set.dead + d, this.min, this.max); store(); load(save.set.dead); this.ready(); },
+  hard: () => clamp((save.set.dead - 40) / 190),
+  ready() { const w = mix(.2, .06, this.hard()); st = { ph: 'ready', t: 0, v: 0, z: [.93 - w, .93] }; gauge('v', [st.z]); mark(0); },
+  start() { this.ready(); },
+  press() { if (st.ph === 'ready') { st.ph = 'pull'; st.v = 0; } },
+  release() { if (st.ph !== 'pull') return; const [a, b] = st.z; st.t = 0;
+    if (st.v < a) { st.ph = 'fail'; say(st.v < .25 ? '더 길게 꾹!' : '조금만 더!'); }
+    else if (st.v <= b) { st.ph = 'lock'; const kg = save.set.dead; const pr = record('dead', kg); say(pr ? '신기록 ' + kg + ' kg!' : '성공!', pr); showVal(); }
+    else this.over(); },
+  over() { st.ph = 'fail'; st.t = 0; say('너무 젖혔어요'); },
+  tick(dt) { const k = this.hard(); st.t += dt; let h = 0;
+    if (st.ph === 'pull') { // 무릎쯤에서 버티다가 넘어가면 빨라짐
+      const v = st.v, stickP = Math.exp(-(((v - .42) / .13) ** 2)); st.v += dt * mix(.85, .72, k) * (1 - .72 * k * stickP) * (v > .58 ? 1 + .75 * k : 1);
+      mark(st.v); if (st.v >= 1) this.over(); }
+    h = ease(Math.min(1, st.v / st.z[0]));
+    const shiver = st.ph === 'pull' ? Math.sin(clockT * 55) * .006 * (.3 + k) : 0;
+    if (st.ph === 'pull' || st.ph === 'ready' || st.ph === 'lock') {
+      if (st.ph === 'lock' && st.t > 1) { st.ph = 'down'; st.t = 0; st.fall = 0; st.y = barbell.position.y; }
+      const y = mix(.31, .79, h), over = st.ph === 'pull' && st.v > st.z[1] ? .15 : 0; barbell.position.set(shiver, y, mix(.24, .2, h));
+      setPose(pose(mix(.6, .87, h), mix(-.32, -.02, h), mix(1.0, -.05, h) - over, mix(-.55, -.02, h), ...both(.37, y, mix(.24, .2, h)), [-.18, .16, 0], [.18, .16, 0]), st.ph === 'ready' ? Math.min(1, dt * 12) : 1);
+      if (st.ph === 'pull' && Math.random() < dt * 9 * k) puff(world(gDead, 0, 1.75, .1), 1, ['#bfe4f5'], { up: 1.6, out: 1, size: .045, life: .5 });
+    } else { // 내려놓기·놓침
+      st.vy = (st.vy || 0) - 13 * dt; let y = barbell.position.y + st.vy * dt; if (y < .31) { if (st.vy < -1.2) { puff(world(gDead, -.9, .1, .2), 7, DUST); puff(world(gDead, .9, .1, .2), 7, DUST); shake = .05 + .1 * k; } y = .31; st.vy *= -.28; if (Math.abs(st.vy) < .4) st.vy = 0; }
+      barbell.position.set(0, y, .24);
+      setPose(st.ph === 'down' ? cheer(clockT) : tired(clockT), Math.min(1, dt * 9));
+      if (st.t > 1.15) { if (st.ph === 'down' && save.set.dead < this.max) { save.set.dead += 10; store(); load(save.set.dead); } this.ready(); showVal(); }
+    }
+    root(gDead); eyesShut(st.ph === 'pull'); },
+  stop() { barbell.position.copy(BAR0); },
+};
+
+const boxj = {
+  k: 'box', name: '박스점프', g: gBox, at: [3.4, .7], r: 1.75, out: [3, .7], look: [0, .95, .6], dist: 8,
+  tip: '누르면 빨간 점이 올라가요. 초록 띠에 들어올 때 떼요.', btn: '점프', step: 5, min: 50, max: 130,
+  cur: () => save.set.box, val: () => save.set.box + ' cm',
+  change(d) { if (st.ph !== 'ready') return; save.set.box = clamp(save.set.box + d, this.min, this.max); store(); pile(save.set.box); this.ready(); },
+  ready() { const h = boxTop(save.set.box), k = (save.set.box - 50) / 80; st = { ph: 'ready', t: 0, p: 0, h, lo: h + .12, hi: h + .12 + mix(.42, .15, k) }; this.arc(.1); arc.visible = true; },
+  arcAt(a, u) { const h = st.h, end = a < h ? 0 : h, y = u < .5 ? a * (1 - (1 - u * 2) ** 2) : end + (a - end) * (1 - (u * 2 - 1) ** 2); return [y, BZ * u ** 1.25]; },
+  arc(a) { arc.children.forEach((d, i) => { if (i < 15) { const [y, z] = this.arcAt(a, i / 14); d.position.set(0, y + .05, z); } }); const [, z] = this.arcAt(a, .5); band.scale.set(.8, st.hi - st.lo, .12); band.position.set(0, (st.hi + st.lo) / 2 + .05, z); },
+  start() { gauge(''); this.ready(); },
+  press() { if (st.ph === 'ready') { st.ph = 'load'; st.t = 0; } },
+  release() { if (st.ph !== 'load') return; const a = st.a; st.ph = 'air'; st.t = 0; arc.visible = false;
+    st.r = a < st.lo ? 'low' : a > st.hi ? 'high' : 'ok'; puff(world(gBox, 0, .05, 0), 6, DUST, { up: 1 }); },
+  tick(dt) { st.t += dt; const h = st.h;
+    if (st.ph === 'ready') { root(gBox); setPose(squat(.12, both(.36, .8, .1)), Math.min(1, dt * 12)); }
+    else if (st.ph === 'load') { const c = st.t * .85 % 2, p = c < 1 ? c : 2 - c; st.a = .1 + p * 2.05; this.arc(st.a); root(gBox); setPose(squat(.2 + p * .55, both(.36, .75 - p * .1, -.1 - p * .3), .8), 1); }
+    else if (st.ph === 'air') { const D = .5 + st.a * .13, u = Math.min(1, st.t / D);
+      if (st.r === 'low' && u > .52) { st.ph = 'trip'; st.t = 0; say('조금 낮았어요'); shake = .05; puff(world(gBox, 0, h * .8, BZ - .45), 6, DUST); return; }
+      const [y, z] = this.arcAt(st.a, u); root(gBox, 0, y, z); const tuck = Math.sin(u * PI);
+      setPose(pose(.86 - tuck * .14, -.04, .1 + tuck * .38, -.1, ...both(.42, 1.1 + tuck * .45, .3), [-.17, .1 + tuck * .3, .08 * tuck], [.17, .1 + tuck * .3, .08 * tuck], -.4, -.6), 1);
+      if (u >= 1) { st.t = 0; if (st.r === 'ok') { st.ph = 'top'; const cm = save.set.box, pr = record('box', cm); say(pr ? '신기록 ' + cm + ' cm!' : '착지 성공!', pr); showVal(); puff(world(gBox, 0, h, BZ), 6, DUST, { up: .8 }); } else { st.ph = 'topple'; say('힘이 넘쳤어요'); } } }
+    else if (st.ph === 'top') { root(gBox, 0, h, BZ); setPose(st.t < .3 ? squat(.7, both(.4, .9, .35)) : cheer(clockT), Math.min(1, dt * 14)); if (st.t > 1.35) { if (save.set.box < this.max) { save.set.box += 5; store(); } pile(save.set.box); this.ready(); showVal(); } }
+    else { const u = Math.min(1, st.t / .5), hi = st.ph === 'topple'; // 앞으로 넘침 / 정강이 걸림
+      root(gBox, 0, (hi ? h : h * .75) * (1 - u * u), hi ? BZ + u * .95 : mix(BZ * .5, -.25, u)); if (hi && u === 1 && !st.hit) { st.hit = 1; shake = .08; puff(me.position.clone(), 8, DUST); }
+      setPose(u < 1 ? pose(.75, 0, hi ? .5 : -.35, .1, [-.6, 1.3, .3], [.6, 1.3, .3], [-.2, .18, .12], [.2, .1, -.1], -.2, -.4) : pose(.24, 0, -.25, .15, ...both(.34, .1, -.25), [-.24, .1, .62], [.24, .1, .62]), Math.min(1, dt * 14));
+      if (st.t > 1.35) this.ready(); }
+    eyesShut(st.ph === 'trip' || st.ph === 'topple'); },
+  stop() { arc.visible = false; },
+};
+
+const row = {
+  k: 'row', name: '로잉 250m', g: gRow, at: [-.2, 4.3], r: 1.75, out: [-.3, 3.45], look: [0, .7, 0], dist: 7.6,
+  tip: '눌러서 끝까지 당기고, 떼서 끝까지 돌아와요.', btn: '당기기',
+  val: () => Math.min(250, Math.floor(st.m)) + ' m · ' + fmtTime(st.time),
+  start() { st = { ph: 'go', m: 0, time: 0, v: 0, s: 0, from: 0, on: false, run: false, t: 0 }; gauge('h', [[.86, 1], [0, .14]], '<span style="left:0">돌아오기</span><span style="right:0">당기기 끝</span>'); mark(0); },
+  press() { if (st.ph === 'done') { if (st.t > 1.5) this.start(); return; } st.on = st.run = true; st.from = st.s; if (st.from > .3) say('끝까지 돌아와요'); },
+  release() { if (!st.on) return; st.on = false; if (st.s < .7 && st.ph === 'go') say('더 길게 당겨요'); },
+  tick(dt) { st.t += dt; const old = st.s;
+    if (st.ph === 'go') { st.s = clamp(st.s + dt * (st.on ? 1.35 : -.95)); const pull = Math.max(0, st.s - old);
+      const full = 1 - st.from * .6; st.v += pull * 4.3 * full * (.55 + .9 * st.s); st.v *= Math.exp(-dt * .42);
+      if (st.run) st.time += dt; st.m += st.v * dt; mark(st.s); fan.rotation.x += dt * st.v * 5;
+      if (Math.random() < dt * (st.v > 5 ? 2 : .4)) puff(world(gRow, 0, 1.45, -.3), 1, ['#bfe4f5'], { up: 1.4, out: .8, size: .045, life: .5 });
+      if (st.m >= 250) { st.ph = 'done'; st.t = 0; const s = Math.round(st.time * 10) / 10, pr = record('row', s, true); say((pr ? '신기록 ' : '완주 ') + fmtTime(s), pr); gauge(''); }
+      showVal(); }
+    else { st.s = Math.max(0, st.s - dt); fan.rotation.x += dt * 5 * Math.exp(-st.t); }
+    const s = st.s, leg = ease(s / .6), back = ease((s - .3) / .5), arm = ease((s - .5) / .5), pz = mix(-.08, -.4, leg), lean = mix(.5, -.35, back), rest = st.ph === 'done';
+    const hz = mix(pz + .49 * Math.sin(lean) + .56, pz + .49 * Math.sin(lean) + .2, arm), hy = mix(.82, .9, arm);
+    seat.position.z = pz; handle.position.set(0, rest ? .78 : hy, rest ? .72 : hz + .03); const e = 1.0 - handle.position.z; chain.scale.z = e; chain.position.set(0, handle.position.y - .03, handle.position.z + e / 2);
+    root(gRow); setPose(pose(.6, pz, rest ? .55 + Math.sin(st.t * 5) * .05 : lean, rest ? .3 : -lean * .5, ...(rest ? both(.25, .75, .1) : both(.19, hy, hz)), [-.15, .47, .4], [.15, .47, .4], -.7, -.5), rest ? Math.min(1, dt * 7) : 1); eyesShut(false);
+    $('act').textContent = ''; actLabel(rest ? '한 번 더' : '당기기'); },
+  stop() { seat.position.z = -.3; handle.position.set(0, .78, .72); chain.scale.z = .28; chain.position.set(0, .75, .86); },
+};
+
+const wall = {
+  k: 'wall', name: '월볼', g: gWall, at: [6.5, -5.5], r: 1.8, out: [6.5, -5], look: [0, 1.75, .3], dist: 9.4,
+  tip: '누르면 앉아요. 초록 깊이에서 떼면 과녁에 맞아요.', btn: '앉기',
+  val: () => '연속 ' + (st.n || 0) + '개',
+  zone() { const w = Math.max(.12, .27 - st.n * .007), c = mix(.55, .82, st.n ? Math.random() : .6); st.z = [c - w / 2, c + w / 2]; gauge('v', st.z && [[1 - st.z[1], 1 - st.z[0]]]); mark(1); },
+  start() { st = { ph: 'hold', n: 0, d: 0, t: 0 }; this.zone(); },
+  press() {}, release() { if (st.ph === 'sit') { st.from = st.d; st.r = st.d < st.z[0] ? 'low' : st.d > st.z[1] ? 'high' : 'ok'; st.ph = 'up'; st.t = 0; } },
+  tick(dt) { st.t += dt; root(gWall); const hy = d => mix(1.25, .86, d), hz = d => mix(.36, .3, d);
+    const hold = d => { wb.position.set(0, hy(d), hz(d)); setPose(squat(d, both(.17, hy(d) - .04, hz(d) - .04), .4, -1, -.1), st.t < .2 && st.ph === 'hold' ? .4 : 1); };
+    if (st.ph === 'hold') { hold(0); if (held) { st.ph = 'sit'; st.d = 0; } }
+    else if (st.ph === 'sit') { st.d = Math.min(1, st.d + dt * Math.min(1.7, .85 + st.n * .03)); mark(1 - st.d); hold(st.d); }
+    else if (st.ph === 'up') { const u = Math.min(1, st.t / .2); st.d = st.from * (1 - u); hold(st.d); if (u === 1) { st.ph = 'fly'; st.t = 0; st.y0 = wb.position.y; } }
+    else if (st.ph === 'fly') { const top = st.r === 'ok' ? TY : st.r === 'low' ? TY - .95 : TY + .95, UPT = .48, DN = .52;
+      if (st.t < UPT) { const u = st.t / UPT; wb.position.set(0, mix(st.y0, top, 1 - (1 - u) ** 2), mix(.36, TZ - .2, u)); }
+      else { if (!st.hit) { st.hit = 1; puff(wb.getWorldPosition(V()), st.r === 'ok' ? 9 : 4, st.r === 'ok' ? [C.yellow, '#fff'] : DUST, { up: 1 });
+          if (st.r === 'ok') { st.n++; const pr = st.n > (st.best0 ??= save.pr.wall || 0); if (st.n > (save.pr.wall || 0)) { save.pr.wall = st.n; store(); board.redo(); } if (pr && !st.told && st.best0) { st.told = 1; say('신기록 ' + st.n + '개!', true); puff(world(gWall, 0, 2.2, 0), 30, PARTY, { up: 4, out: 2.4, size: .1, life: 1.3 }); } else say(st.n + '개!'); }
+          else say(st.r === 'low' ? '더 깊이 앉아요' : '너무 깊었어요'); showVal(); }
+        const u = (st.t - UPT) / DN, end = st.r === 'ok' ? 1.25 : .185; wb.position.set(0, mix(top, end, Math.min(1, u) ** 2), mix(TZ - .2, st.r === 'ok' ? .36 : .75, Math.min(1, u)));
+        if (u >= 1) { if (st.r === 'ok') { st.ph = 'hold'; st.hit = 0; st.t = 0; this.zone(); } else { st.ph = 'miss'; st.t = 0; puff(wb.getWorldPosition(V()), 6, DUST); shake = .04; } } }
+      wb.rotation.x += dt * 5; const u = clamp(st.t / .16); setPose(pose(.9, 0, -.04, -.45, ...both(.24, mix(1.4, 1.82, st.t < .6 ? u : clamp((1 - st.t) / .35)), .28), FL, FR, -1, .1), Math.min(1, dt * 22)); }
+    else { const b = Math.abs(Math.sin(Math.min(1, st.t / .8) * PI * 2)) * .35 * (1 - Math.min(1, st.t / .8)); wb.position.set(0, .185 + b, mix(.75, .5, Math.min(1, st.t))); setPose(tired(clockT), Math.min(1, dt * 8)); if (st.t > 1.1) { this.start(); showVal(); } }
+    eyesShut(st.ph === 'miss'); },
+  stop() { wb.position.set(0, .185, .5); },
+};
+const boardSpot = { k: 'board', name: '화이트보드', g: null, at: [1.7, -5.9], r: 1.5, out: [1.7, -5.6], view: [V(1.7, 2, -6.9), 6.2] };
+const PLAY = [dead, boxj, row, wall];
+const SPOTS = [...PLAY.map(w => ({ w, name: w.name.replace(' 250m', ''), at: w.at, r: w.r, tag: world(w.g, 0, w === wall ? 2.5 : 1.75, w === boxj ? BZ : .2), btn: '운동하기' })),
+  { w: boardSpot, name: '화이트보드', at: boardSpot.at, r: 1.5, tag: V(1.7, 3.35, -6.8), btn: '기록 보기' },
+  ...[['풀업', -4.8, -5.3, 1.7, 3.1], ['에어바이크', 4.2, 4.5, 1.6, 1.7], ['케틀벨', -8.3, -5, 1.6, .95], ['줄넘기', -8.4, 5, 1.3, 2.6], ['초크', -2.2, -.6, 1.1, .95], ['스피커', 4.5, -6.2, 1.2, 1.7]]
+    .map(([name, x, z, r, y]) => ({ name, at: [x, z], r, tag: V(x, y, z), soon: true }))];
+for (const s of SPOTS) { s.el = document.createElement('span'); s.el.textContent = s.soon ? s.name + ' · 다음에 열려요' : s.name; if (s.soon) s.el.className = 'soon'; s.el.hidden = true; $('tags').append(s.el); }
+const ring = new T.Mesh(new T.RingGeometry(.42, .5, 40), new T.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .9 })); ring.rotation.x = -PI / 2; ring.position.y = .075; ring.visible = false; scene.add(ring);
+let blink = 2, shut = false;
+const eyesShut = b => { shut = b; };
+
+/* ───────── 걷기·모드 ───────── */
+let mode = 'start', near = null, phase = 0, moved = 0, yaw = .55;
+const pos = V(.6, 0, -1.6), dir = { x: 0, z: 0 }, keys = {};
+const actLabel = t => { const a = $('act'); a.textContent = t; const s = document.createElement('small'); s.textContent = '스페이스바'; a.append(s); };
+const HINT = matchMedia('(hover:none)').matches ? '화면을 끌어서 걸어요. 기구 앞에 가면 버튼이 나와요.' : '방향키나 WASD로 걸어요. 기구 앞에 가면 버튼이 나와요.';
+const ui = () => {
+  const w = mode === 'walk', x = mode === 'work', b = mode === 'board';
+  $('start').hidden = mode !== 'start'; $('top').hidden = mode === 'start'; $('dress').hidden = !w; $('quit').hidden = !(x || b); $('quit').textContent = b ? '돌아가기' : '그만하기';
+  $('work').hidden = !x; $('hint').hidden = !(w && moved < 6); setText('hint', HINT); if (!x) gauge('');
+  $('act').hidden = !(x || (w && near && !near.soon)); $('act').classList.remove('down');
+};
+const enter = s => {
+  if (s.w === boardSpot) { mode = 'board'; ui(); return; }
+  work = s.w; mode = 'work'; near = null; held = false; st = {};
+  setText('wname', work.name); setText('wtip', work.tip); $('less').hidden = $('more').hidden = !work.step; actLabel(work.btn);
+  ui(); work.start(); showVal();
+};
+const leave = () => {
+  if (mode === 'work') { work.stop(); pos.set(work.out[0], 0, work.out[1]); yaw = work.g.rotation.y; work = null; eyesShut(false); }
+  held = false; near = null; mode = 'walk'; ui();
+};
+const press = () => { if (held) return; held = true; $('act').classList.add('down');
+  if (mode === 'walk' && near && !near.soon) { enter(near); held = false; } else if (mode === 'work') work.press(); };
+const release = () => { if (!held) return; held = false; $('act').classList.remove('down'); if (mode === 'work') work.release(); };
+
+const CAMD = V(.5, .66, .82).normalize(), FWD = V(-CAMD.x, 0, -CAMD.z).normalize(), RGT = V(-FWD.z, 0, FWD.x);
+const stroll = dt => {
+  let sx = dir.x + (keys.r ? 1 : 0) - (keys.l ? 1 : 0), sy = -dir.z + (keys.u ? 1 : 0) - (keys.d ? 1 : 0); const m = Math.hypot(sx, sy), k = Math.min(1, m);
+  if (k > .12) {
+    sx /= m; sy /= m; const vx = RGT.x * sx + FWD.x * sy, vz = RGT.z * sx + FWD.z * sy, sp = 3.9 * k * dt; pos.x += vx * sp; pos.z += vz * sp;
+    const want = Math.atan2(vx, vz); yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 12); phase += dt * 10.5 * (.5 + k * .5);
+    const was = moved; moved += sp; if (was < 6 && moved >= 6) ui();
+    setPose(walk(phase, k), Math.min(1, dt * 18));
+  } else setPose(stand(clockT), Math.min(1, dt * 10));
+  const R = .32;
+  for (const [a, b, c, d] of solid) { const x0 = a - R, x1 = b + R, z0 = c - R, z1 = d + R; if (pos.x > x0 && pos.x < x1 && pos.z > z0 && pos.z < z1) { const e = [pos.x - x0, x1 - pos.x, pos.z - z0, z1 - pos.z], i = e.indexOf(Math.min(...e)); if (i === 0) pos.x = x0; else if (i === 1) pos.x = x1; else if (i === 2) pos.z = z0; else pos.z = z1; } }
+  pos.x = clamp(pos.x, -8.55, 8.6); pos.z = clamp(pos.z, -6.5, 6.6);
+  const onDeck = Math.abs(pos.x + 4.6) < 1.8 && Math.abs(pos.z - 1.4) < 1.35; me.position.set(pos.x, onDeck ? .06 : 0, pos.z); me.rotation.y = yaw;
+  let best = null, bd = 9; for (const s of SPOTS) { const d = Math.hypot(pos.x - s.at[0], pos.z - s.at[1]) / s.r; if (d < 1 && d < bd) { bd = d; best = s; } }
+  if (best !== near) { near = best; if (near && !near.soon) actLabel(near.btn); ui(); }
+};
+
+/* ───────── 카메라 ───────── */
+let W = 1, Hh = 1; const look = V(.6, 1, -1.6), eye = V(), aim = V(), off = { x: 0, y: 0 }; let dist = 6;
+const resize = () => { W = innerWidth; Hh = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(W, Hh, false); cam.aspect = W / Hh; };
+addEventListener('resize', resize); resize();
+const camera = (dt, snap) => {
+  const as = W / Hh, tall = as < 1, wide = Math.max(1, (1 / as) ** .62); let d = 14.5 * wide, ox = 0, oy = 0; const V0 = CAMD;
+  if (mode === 'start') { aim.set(pos.x, 1.08, pos.z); d = tall ? Math.max(8, 2.7 / (2 * Math.tan(PI / 12) * (1 - $('start').offsetHeight / Hh))) : 6.8; if (tall) oy = $('start').offsetHeight / 2; else ox = -$('start').offsetWidth / 2; }
+  else if (mode === 'work') { aim.copy(world(work.g, ...work.look)); d = work.dist * (tall ? wide * 1.05 : Math.max(1, 560 / Hh)); oy = tall ? Hh * .05 : 0; ox = tall ? W * .07 : 0; }
+  else if (mode === 'board') { aim.copy(boardSpot.view[0]); d = Math.max(6.2, 4.4 / (2 * Math.tan(PI / 12) * as)); }
+  else aim.set(clamp(pos.x, -6.5, 6), .8, clamp(pos.z, -4.5, 5));
+  const k = snap ? 1 : 1 - Math.exp(-dt * 5.5); look.lerp(aim, k); dist = mix(dist, d, k); off.x = mix(off.x, ox, k); off.y = mix(off.y, oy, k);
+  eye.lerp(mode === 'board' ? tv.set(0, .06, 1).normalize() : mode === 'start' ? tv.set(.42, .22, .9).normalize() : V0, snap ? 1 : k); cam.position.copy(look).addScaledVector(eye, dist);
+  if (shake > .002 && !calm) { cam.position.x += (Math.random() - .5) * shake; cam.position.y += (Math.random() - .5) * shake; } shake *= Math.exp(-dt * 9);
+  cam.lookAt(look); cam.setViewOffset(W, Hh, off.x, off.y, W, Hh);
+};
+const tags = () => { for (const s of SPOTS) { const on = mode === 'walk' && (!s.soon || near === s); s.el.hidden = !on; if (!on) continue; tv.copy(s.tag).project(cam); const x = (tv.x * .5 + .5) * W, y = (-tv.y * .5 + .5) * Hh; s.el.hidden = x < -60 || x > W + 60 || y < -30 || y > Hh + 30; s.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; } };
+
+/* ───────── 입력 ───────── */
+const KEYS = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+addEventListener('keydown', e => {
+  if (mode === 'start') return;
+  if (KEYS[e.code]) { keys[KEYS[e.code]] = 1; e.preventDefault(); }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); }
+  if (e.code === 'Escape' && mode !== 'walk') leave();
+});
+addEventListener('keyup', e => { if (KEYS[e.code]) keys[KEYS[e.code]] = 0; if (e.code === 'Space' && mode !== 'start') { e.preventDefault(); release(); } });
+const letGo = () => { for (const k in keys) keys[k] = 0; release(); dir.x = dir.z = 0; $('stick').hidden = true; sid = null; };
+addEventListener('blur', letGo); document.addEventListener('visibilitychange', () => document.hidden && letGo());
+addEventListener('contextmenu', e => e.preventDefault());
+let sid = null, ox = 0, oy = 0; const cv = $('view');
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); if (mode === 'work') { press(); return; } if (mode !== 'walk' || sid !== null) return; sid = e.pointerId; ox = e.clientX; oy = e.clientY; const s = $('stick'); s.style.left = ox + 'px'; s.style.top = oy + 'px'; s.firstElementChild.style.transform = ''; s.hidden = false; });
+cv.addEventListener('pointermove', e => { if (e.pointerId !== sid) return; let x = (e.clientX - ox) / 48, y = (e.clientY - oy) / 48; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } dir.x = x; dir.z = y; $('stick').firstElementChild.style.transform = `translate(${x * 36}px,${y * 36}px)`; });
+const cvUp = e => { if (e.pointerId === sid) { sid = null; dir.x = dir.z = 0; $('stick').hidden = true; } else if (mode === 'work') release(); };
+cv.addEventListener('pointerup', cvUp); cv.addEventListener('pointercancel', cvUp);
+$('act').addEventListener('pointerdown', e => { e.preventDefault(); $('act').setPointerCapture(e.pointerId); press(); });
+for (const t of ['pointerup', 'pointercancel']) $('act').addEventListener(t, release);
+$('quit').onclick = () => { $('quit').blur(); leave(); };
+$('dress').onclick = () => { $('dress').blur(); mode = 'start'; near = null; yaw = .5; $('enter').textContent = '다시 운동하러 가기'; ui(); };
+$('less').onclick = () => { $('less').blur(); work.change(-work.step); showVal(); };
+$('more').onclick = () => { $('more').blur(); work.change(work.step); showVal(); };
+const COLOR = { skin: ['아주 밝은', '밝은', '중간', '짙은', '아주 짙은'], top: ['흰색', '빨강', '노랑', '초록', '파랑', '검정'], bottom: ['검정', '회색', '파랑', '보라', '주황', '베이지'] };
+for (const k in LOOK) {
+  const o = $('o-' + k); LOOK[k].forEach((v, i) => { const b = document.createElement('button'); b.type = 'button'; if (k === 'hair') b.textContent = v; else { b.className = 'sw'; b.style.setProperty('--c', v); b.setAttribute('aria-label', COLOR[k][i]); }
+    b.onclick = () => { save.look[k] = i; store(); dress(); sel(); }; o.append(b); });
+  const sel = () => [...o.children].forEach((b, i) => b.setAttribute('aria-pressed', i === save.look[k])); sel();
+}
+$('enter').onclick = () => { $('enter').blur(); mode = 'walk'; ui(); };
+
+/* ───────── 반복 ───────── */
+let last = 0;
+const step = dt => {
+  clockT += dt;
+  if (mode === 'work') work.tick(dt); else if (mode === 'walk') stroll(dt); else { setPose(stand(clockT), Math.min(1, dt * 10)); if (mode === 'start') { me.position.copy(pos); me.rotation.y = yaw + Math.sin(clockT * .7) * .12; } }
+  drawBody(); me.visible = mode !== 'board';
+  blink -= dt; if (blink < 0) blink = 2 + Math.random() * 3; for (const e of eyes) e.scale.y = shut || blink < .12 ? .3 : 1.35;
+  ring.visible = mode === 'walk' && !!near && !near.soon; if (ring.visible) { ring.position.x = near.at[0]; ring.position.z = near.at[1]; ring.scale.setScalar(1 + Math.sin(clockT * 4) * .06); }
+  for (const b of bits) if (b.visible) { b.life -= dt; b.v.y -= 7 * dt; b.position.addScaledVector(b.v, dt); b.rotation.x += dt * 6; b.rotation.y += dt * 4; if (b.position.y < .04) { b.position.y = .04; b.v.set(0, 0, 0); } if (b.life <= 0) b.visible = false; }
+};
+const loop = t => { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; step(dt); camera(dt); tags(); renderer.render(scene, cam); requestAnimationFrame(loop); };
+const boot = d => {
+  if (d && d.on) { pos.set(+d.x || 0, 0, +d.z || 0); moved = 9; mode = 'walk'; }
+  row.stop(); ui(); camera(0, true); $('enter').disabled = false; $('enter').textContent = '박스 들어가기'; requestAnimationFrame(loop);
+};
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ on: mode !== 'start', x: pos.x, z: pos.z }));
+hot && hot.ready ? hot.ready(boot) : boot(hot && hot.data);
+if (document.fonts) Promise.all([document.fonts.load('100px "Black Han Sans"', '오픈짐'), document.fonts.load('80px "Nanum Pen Script"', '내 PR데드리프트박스점프로잉월볼연속아직개'), document.fonts.load('700 80px "IBM Plex Sans KR"', '0:1')]).then(() => { lettering.redo(); board.redo(); clock.redo(); }, () => {});
+if (location.hash === '#test') window.gym = { save, pos, get st() { return st; }, get mode() { return mode; }, get near() { return near && near.name; }, press, release, step, solid, SPOTS, info: () => renderer.info.render };
+}
