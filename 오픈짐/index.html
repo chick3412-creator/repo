@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>오픈짐</title>
-<meta name="claude:search" content="오픈짐은 빈 크로스핏 박스를 혼자 돌아다니며 운동해 보는 쿼터뷰 3D 미니게임이다. 매번 바뀌는 For Time, AMRAP, EMOM 와드를 깨면 다음 기구가 열린다. 데드리프트, 박스점프, 월볼, 로잉을 버튼 하나로 하고 최고 기록을 화이트보드에 남긴다. 햇살이 드는 노란 배경의 로우폴리 체육관 디오라마. CrossFit open gym game, 체육관 운동 게임.">
+<meta name="claude:search" content="오픈짐은 빈 크로스핏 박스를 혼자 돌아다니며 운동해 보는 쿼터뷰 3D 미니게임이다. 매번 바뀌는 For Time, AMRAP, EMOM 와드를 깨면 다음 기구가 열린다. 데드리프트, 클린, 스내치, 박스점프, 월볼, 로잉을 타이밍 맞춰 하고 최고 기록을 화이트보드에 남긴다. 햇살이 드는 노란 배경의 로우폴리 체육관 디오라마. CrossFit open gym game, 체육관 운동 게임.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&family=Nanum+Pen+Script&display=swap">
 <style>
@@ -42,11 +42,16 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
   font-weight:700;font-size:19px;line-height:1.2;box-shadow:0 7px 0 #8d1b16;touch-action:none;padding:8px}
 #act.down{transform:translateY(6px);box-shadow:0 1px 0 #8d1b16}
 #act small{display:block;font-size:13px;font-weight:600}
-@media (hover:none){#act small{display:none}}
+#act2{position:fixed;left:calc(24px + var(--l));bottom:calc(30px + var(--b));width:116px;height:116px;border-radius:50%;background:#2a63bd;color:#fff;font-weight:700;font-size:19px;line-height:1.2;box-shadow:0 7px 0 #1a4080;touch-action:none;padding:8px}
+#act2.down{transform:translateY(6px);box-shadow:0 1px 0 #1a4080}#act2 small{display:block;font-size:13px;font-weight:600}
+@media (hover:none){#act small,#act2 small{display:none}}
 #stick{position:fixed;width:112px;height:112px;margin:-56px 0 0 -56px;border-radius:50%;background:#1d1e2240;pointer-events:none}
 #stick i{position:absolute;left:31px;top:31px;width:50px;height:50px;border-radius:50%;background:var(--chalk)}
 
 #work{position:fixed;left:calc(16px + var(--l));bottom:calc(24px + var(--b));width:min(340px,calc(100vw - 180px));background:var(--chalk);border-radius:16px;padding:14px 16px}
+#work.two{bottom:calc(166px + var(--b))}
+#tabs{display:flex;gap:6px;margin-bottom:10px}#tabs button{flex:1 1 auto;min-height:44px;border-radius:10px;background:#1d1e2214;font-weight:700;font-size:14px;padding:0 6px;white-space:nowrap}
+#tabs button[aria-pressed=true]{background:var(--ink);color:#fff}#tabs button:disabled{opacity:.45;font-weight:600}
 #work h2{font:400 25px/1.1 "Black Han Sans","IBM Plex Sans KR",sans-serif;margin:0 0 4px}
 #work p{margin:0;font-size:15px;line-height:1.4}
 #num{display:flex;align-items:center;gap:8px;margin-top:10px}
@@ -60,6 +65,7 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
 #gauge i{position:absolute;background:#46b866;border-radius:7px}
 #gauge i.r{background:#4b90ea}
 #gauge u{position:absolute;background:#fff;border-radius:5px}
+#gauge.v span{position:absolute;right:52px;transform:translateY(50%);font-weight:700;font-size:14px;background:var(--chalk);border-radius:6px;padding:0 7px;white-space:nowrap}
 #gauge.v i{left:5px;right:5px}#gauge.v u{left:-7px;right:-7px;height:9px;margin-bottom:-4px}
 #gauge.h i{top:5px;bottom:5px}#gauge.h u{top:-7px;bottom:-7px;width:9px;margin-left:-4px}
 #gauge.h span{position:absolute;top:42px;font-weight:700;font-size:14px;background:var(--chalk);border-radius:6px;padding:0 7px}
@@ -93,8 +99,8 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
   #hint{top:calc(66px + var(--t));max-width:calc(100vw - 32px)}
   #start .opts{gap:5px}#start #o-hair button{padding:0 7px;font-size:14px;letter-spacing:-.03em}#start .opts button.sw{width:40px;height:40px}#start{gap:9px}#start .go{position:sticky;bottom:0}
 }
-@media (max-aspect-ratio:1/1){#say.w{top:calc(192px + var(--t))}}
-@media (max-height:560px){#card{gap:8px;padding:16px 20px}#card h2{font-size:28px}#card li{padding:3px 0;font-size:16px}#start{justify-content:flex-start;gap:12px}#start .go{position:sticky;bottom:0}#gauge.v{height:calc(100% - 250px);bottom:166px}#say{top:12px}#gauge.h{top:74px}}
+@media (max-aspect-ratio:1/1){#tabs:not([hidden])+h2{display:none}#work.two{padding:10px 12px}#work.two p{font-size:14px;line-height:1.3}#say.w{top:calc(192px + var(--t))}}
+@media (max-height:560px){#work.two{bottom:auto;top:14px;width:250px;padding:10px 12px}#work.two #wtip,#tabs:not([hidden])+h2{display:none}body.inwod #work.two{top:120px;padding:6px 12px}body.inwod #work.two h2,body.inwod #act2 small{display:none}#card{gap:8px;padding:16px 20px}#card h2{font-size:28px}#card li{padding:3px 0;font-size:16px}#start{justify-content:flex-start;gap:12px}#start .go{position:sticky;bottom:0}#gauge.v{height:calc(100% - 250px);bottom:166px}#say{top:12px}#gauge.h{top:74px}}
 @media (prefers-reduced-motion:reduce){#say.on{animation:show 1.5s both}@keyframes show{0%,85%{opacity:1}100%{opacity:0}}}
 </style>
 </head>
@@ -105,12 +111,12 @@ legend{font-weight:700;padding:0;margin-bottom:6px}
 <div id="top" hidden><button class="chip" id="wbtn">와드</button><button class="chip" id="lbtn">배치</button><button class="chip" id="dress">꾸미기</button><button class="chip" id="giveup" hidden>포기</button><button class="chip" id="quit" hidden>그만하기</button></div>
 <div id="stick" hidden><i></i></div>
 <section id="work" hidden>
-  <h2 id="wname"></h2><p id="wtip"></p>
+  <div id="tabs" hidden></div><h2 id="wname"></h2><p id="wtip"></p>
   <div id="num"><button id="less" aria-label="낮추기">−</button><b id="val" aria-live="polite"></b><button id="more" aria-label="높이기">+</button></div>
   <p id="best"></p>
 </section>
 <div id="gauge" hidden></div>
-<button id="act" hidden></button>
+<button id="act" hidden></button><button id="act2" hidden>받기<small>엔터</small></button>
 <div id="wod" hidden><b id="wtime"></b><p id="wround"></p><ol id="wlist"></ol></div>
 <div id="veil" hidden><section id="card" role="dialog" aria-labelledby="ctitle">
   <h2 id="ctitle"></h2><p id="cnote"></p><ol id="clist"></ol>
