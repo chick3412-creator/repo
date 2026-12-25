@@ -18,7 +18,7 @@ try {
   const s = JSON.parse(localStorage.getItem(KEY) || '{}');
   for (const k in save) Object.assign(save[k], s[k]);
 } catch (e) {}
-if (save.ver.n < 2) { save.ver.n = 2; delete save.pr.row; } // 로잉이 연타 방식으로 바뀌어 옛 기록과 비교할 수 없음
+if (save.ver.n < 3) { save.ver.n = 3; delete save.pr.row; } // 로잉이 연타 방식으로 바뀌어 옛 기록과 비교할 수 없음
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 
 /* ───────── 장면 ───────── */
@@ -360,7 +360,7 @@ const dropBar = (w, dt, k) => { // 내려놓기·놓침
   if (y < .25) { if (st.vy < -1.2) { puff(world(gDead, -.9, .05, .2), 7, DUST); puff(world(gDead, .9, .05, .2), 7, DUST); shake = .05 + .1 * k; } y = .25; st.vy *= -.28; if (Math.abs(st.vy) < .4) st.vy = 0; }
   barbell.position.set(0, y, mix(barbell.position.z, .32, Math.min(1, dt * 8))); reach = mix(reach, 1, Math.min(1, dt * 10));
   setPose(st.ph === 'down' ? cheer(clockT) : tired(clockT), Math.min(1, dt * 9));
-  if (st.t * pace() > (wod ? (st.ph === 'down' ? .5 : .9) : 1.15)) { if (!wod && st.ph === 'down' && save.set[w.k] < w.max) { save.set[w.k] += 10; store(); load(save.set[w.k]); } reach = 1; w.ready(); showVal(); }
+  if (st.t * pace() > (wod ? (st.ph === 'down' ? 1.05 : 1) : 1.15)) { if (!wod && st.ph === 'down' && save.set[w.k] < w.max) { save.set[w.k] += 10; store(); load(save.set[w.k]); } reach = 1; w.ready(); showVal(); }
 };
 /* 심박수와 악력: 기구를 옮겨도 이어짐. 비용은 동작을 시작할 때 냄 */
 const HR0 = 80, HRMAX = 190, HRBACK = 130, GRIPBACK = 40, GRIPS = ['dead', 'clean', 'snatch', 'row'];
@@ -386,14 +386,24 @@ const lieTick = dt => {
   if (down && lieK > .95 && !vit.thud) { vit.thud = 1; shake = .05; puff(me.position.clone(), 8, DUST); } if (!down) vit.thud = 0;
 };
 const refit = w => { if (Math.abs(fit() - st.fit) > .05) w.ready(); }; // 쉬는 동안 칸이 다시 넓어짐
+/* 터치앤고: 든 바벨이 내려오는 동안 다시 누르고 있으면 바닥을 찍고 바로 이어짐. 하나씩보다 빠르지만 심박수·악력을 더 씀 */
+const TNG = { hr: 1.5, grip: 2.2 };
+const relift = () => { if (st.ph === 'lock' || st.ph === 'catch' || st.ph === 'down' && barbell.position.y > .45) { st.go = true; return true; } return false; };
+const lower = (w, dt, z = .24) => { // 바벨을 쥔 채 내림
+  if (st.y1 == null) st.y1 = barbell.position.y; const D = .22 + st.y1 * .17, u = Math.min(1, st.t / D), y = mix(st.y1, .25, u * u); barbell.position.set(0, y, mix(barbell.position.z, .24, Math.min(1, dt * 14))); reach = mix(reach, 1, Math.min(1, dt * 14));
+  const h = clamp((y - .25) / .53); setPose(pullPose(h, y), .55); now.splice(4, 6, -.37, y, barbell.position.z, .37, y, barbell.position.z);
+  if (u < 1) return; const n = (st.n || 1) + 1; shake = .03; puff(world(gDead, 0, .05, .3), 5, DUST, { up: .8 }); w.ready(); reach = 1;
+  if (held && !stuck(w.k) && !(wod && wod.pend)) { w.lift(TNG); st.v = .1; st.n = n; say('터치앤고 ' + n); }
+};
 const dead = {
   k: 'dead', name: '데드리프트', g: gDead, at: [-4.6, .9], r: 1.8, out: [-4.6, .55], look: [0, .85, 0], dist: 7.6,
-  tip: '꾹 눌러 들어 올리고, 초록 칸에서 손을 떼요.', btn: '당기기', step: 10, min: 40, max: 250,
+  tip: '꾹 눌러 초록 칸에서 떼요. 내려올 때 바로 또 누르면 터치앤고!', btn: '당기기', step: 10, min: 40, max: 250,
   cur: () => save.set.dead, val: () => save.set.dead + ' kg',
   change, hard: () => heavyAt('dead', save.set.dead),
   ready() { const w = mix(.2, .04, this.hard()) * fit(); st = { ph: 'ready', fit: fit(), t: 0, v: 0, z: [.93 - w, .93] }; gauge('v', [st.z]); mark(0); },
   start() { this.ready(); },
-  press() { if (st.ph === 'ready') { const k = this.hard(); st.ph = 'pull'; st.v = 0; pay(10 * (1 + .6 * k), 6 + 8 * k); } },
+  press() { if (st.ph === 'ready') this.lift(); else relift(); },
+  lift(m = { hr: 1, grip: 1 }) { const k = this.hard(); st.ph = 'pull'; st.v = 0; pay(8 * (1 + .6 * k) * m.hr, (4 + 6 * k) * m.grip); },
   release() { if (st.ph !== 'pull') return; const [a, b] = st.z; st.t = 0;
     if (st.v < a) { st.ph = 'fail'; say(st.v < .25 ? '더 길게 꾹!' : '조금만 더!'); }
     else if (st.v <= b) { st.ph = 'lock'; const kg = save.set.dead; const pr = record('dead', kg); say(pr ? '신기록 ' + kg + ' kg!' : '성공!', pr); count(1); showVal(); }
@@ -405,8 +415,10 @@ const dead = {
       mark(st.v + shiver(k)); if (st.v >= 1) this.over(); }
     h = ease(Math.min(1, st.v / st.z[0]));
     const shake1 = st.ph === 'pull' ? Math.sin(clockT * 55) * .006 * (.3 + k) : 0;
-    if (st.ph === 'pull' || st.ph === 'ready' || st.ph === 'lock') {
-      if (st.ph === 'lock' && st.t > (wod ? .3 : 1)) { st.ph = 'down'; st.t = 0; st.fall = 0; st.y = barbell.position.y; }
+    if (st.ph === 'down' && st.go) { st.ph = 'lower'; st.go = false; st.t = 0; }
+    if (st.ph === 'lower') lower(this, dt); else if (st.ph === 'pull' || st.ph === 'ready' || st.ph === 'lock') {
+      if (st.go && (st.ph === 'down' || st.t > .12) && st.ph !== 'pull') { st.ph = 'lower'; st.go = false; st.t = 0; }
+      else if (st.ph === 'lock' && st.t > (wod ? .4 : .8)) { st.ph = 'down'; st.t = 0; st.fall = 0; st.y = barbell.position.y; }
       const y = mix(.25, .76, h), over = st.ph === 'pull' && st.v > st.z[1] ? .15 : 0; barbell.position.set(shake1, y, mix(.24, .2, h));
       setPose(st.ph === 'ready' && stuck('dead') ? tired(clockT) : pullPose(h, y, over), st.ph === 'ready' ? Math.min(1, dt * 12) : 1); if (st.ph === 'pull') sweat(dt, k);
     } else dropBar(this, dt, k);
@@ -421,11 +433,14 @@ const olympic = (k, o) => ({
     gauge('v', [st.z, st.z2], `<span style="bottom:${o.c1 * 100}%">떼기</span><span style="bottom:${o.c2 * 100}%">${o.taps ? '톡톡' : '받기'}</span>`); mark(0); },
   start() { this.ready(); },
   miss(t) { st.ph = 'fail'; st.t = 0; st.vy = 0; say(t); },
-  press() { if (st.ph === 'ready') { const h = this.hard(); st.ph = 'pull'; pay(14 * (1 + .5 * h), (o.taps ? 6 : 5) + 8 * h); } },
+  press() { if (st.ph === 'ready') this.lift(); else relift(); },
+  lift(m = { hr: 1, grip: 1 }) { const h = this.hard(); st.ph = 'pull'; pay(11 * (1 + .5 * h) * m.hr, (4 + 6 * h) * m.grip); },
   release() { if (st.ph !== 'pull') return; if (st.v < st.z[0]) this.miss(st.v < .2 ? '더 길게 꾹!' : '너무 일찍 뗐어요'); else { st.ph = 'fly'; st.t = 0; st.y0 = barbell.position.y; st.v0 = st.v; } },
   window: () => mix(.38, .2, heavyAt(k, save.set[k])),
   press2() { if (st.ph === 'pull') return this.miss('당기기부터 떼요'); if (st.ph === 'tap') { st.ph = 'catch'; st.t = 0; return; } if (st.ph !== 'fly') return; if (st.v < st.z2[0]) this.miss('너무 일찍 받았어요'); else { st.ph = o.taps ? 'tap' : 'catch'; st.t = 0; } },
   tick(dt) { const h = this.hard(); st.t += dt; root(gDead); const b = barbell.position; if (st.ph === 'ready') refit(this);
+    if (st.go && (st.ph === 'down' || st.ok && st.t > .4 + .3 + .3 * h)) { st.ph = 'lower'; st.go = false; st.t = 0; }
+    if (st.ph === 'lower') { lower(this, dt); eyesShut(false); return; }
     if (st.ph === 'pull' && vit.slip && st.v > st.z[0] * .6) { st.ph = 'fail'; st.t = 0; st.vy = 0; }
     if (st.ph === 'ready' || st.ph === 'pull') {
       if (st.ph === 'pull') { const g = Math.exp(-(((st.v - o.c1 * .5) / .09) ** 2)); st.v += dt * mix(...o.s1, h) * (1 - .6 * h * g); mark(st.v + shiver(h)); sweat(dt, h); if (st.v > st.z[1]) return this.miss('너무 오래 당겼어요'); }
@@ -439,14 +454,14 @@ const olympic = (k, o) => ({
       const up = .3 + .3 * h, d = st.t < .18 ? ease(st.t / .18) * .85 : .85 * (1 - ease((st.t - .3) / up)), p = squat(d, both(o.grip, 1, .2), .2, o.ey, o.ez), sy = p[0] + .49 * Math.cos(p[2]), sz = p[1] + .49 * Math.sin(p[2]), q = Math.min(1, dt * 26);
       b.set(st.t > .3 && d > .05 ? Math.sin(clockT * 50) * .01 * h : 0, mix(b.y, sy + o.up, q), mix(b.z, sz + o.fwd, q)); setPose(p, q); this.hold(b); if (st.t > .3) sweat(dt, h);
       if (st.t > .34 + up && !st.ok) { st.ok = 1; const kg = save.set[k], pr = record(k, kg); say(pr ? '신기록 ' + kg + ' kg!' : TITLE[k] + ' 성공!', pr); count(1); showVal(); }
-      if (st.t > .34 + up + (wod ? .15 : .8)) { st.ph = 'down'; st.t = 0; st.vy = 0; }
+      if (st.t > .34 + up + (wod ? .3 : .8)) { st.ph = 'down'; st.t = 0; st.vy = 0; }
     } else dropBar(this, dt, h);
     eyesShut(st.ph === 'pull' || st.ph === 'catch' && !st.ok); },
   hold(b) { now.splice(4, 6, -o.grip, b.y, b.z, o.grip, b.y, b.z); },
   stop() { barbell.position.copy(BAR0); reach = 1; },
 });
-const clean = olympic('clean', { tip: '당기기를 꾹 눌러 초록 칸에서 떼고, 파란 칸에서 받기를 눌러요.', c1: .5, w1: [.17, .055], s1: [.66, .56], c2: .83, w2: [.19, .072], s2: [.88, 1.2], top: 1.28, reach: 1, grip: .34, up: .05, fwd: .2, ey: .1, ez: 1 });
-const snatch = olympic('snatch', { taps: 2, tip: '더 길게 끌고 초록 칸에서 떼요. 파란 칸에서 받기를 톡톡 두 번!', c1: .64, w1: [.15, .055], s1: [.6, .5], c2: .91, w2: [.16, .08], s2: [1.05, 1.35], top: 1.9, reach: 1.4, grip: .56, up: .76, fwd: .0, ey: -.2, ez: -.6 });
+const clean = olympic('clean', { tip: '당기기를 꾹 눌러 초록 칸에서 떼고, 파란 칸에서 받기! 일어서며 또 당기면 터치앤고.', c1: .5, w1: [.17, .055], s1: [.66, .56], c2: .83, w2: [.19, .072], s2: [.88, 1.2], top: 1.28, reach: 1, grip: .34, up: .05, fwd: .2, ey: .1, ez: 1 });
+const snatch = olympic('snatch', { taps: 2, tip: '더 길게 끌고 초록 칸에서 떼요. 파란 칸에서 받기 톡톡! 터치앤고도 돼요.', c1: .64, w1: [.15, .055], s1: [.6, .5], c2: .91, w2: [.16, .08], s2: [1.05, 1.35], top: 1.9, reach: 1.4, grip: .56, up: .76, fwd: .0, ey: -.2, ez: -.6 });
 
 const boxj = {
   k: 'box', name: '박스점프', g: gBox, at: [3.4, .7], r: 1.75, out: [3, .7], look: [0, .95, .6], dist: 8,
@@ -482,13 +497,13 @@ const row = {
   tip: '버튼을 연타해요. 초록 칸 빠르기를 지키면 오래 버텨요.', btn: '연타!', mash: true,
   val: () => Math.min(250, Math.floor(st.m)) + ' m · ' + fmtTime(st.time),
   start() { st = { ph: 'go', m: 0, time: 0, v: 0, s: 0, cyc: 0, r: 0, run: false, t: 0 }; gauge('h', [[3 / 9, 4.7 / 9]], '<span style="left:0">천천히</span><span style="left:43%;transform:translateX(-50%)">버틸 만함</span><span style="right:0">무리</span>'); mark(0); },
-  press() { if (st.ph === 'done') { if (st.t > 1.5) this.start(); return; } st.run = true; st.r += 1.25; pay(0, .2); if (vit.slip) st.r = 0; }, // r = 1초에 누르는 횟수
+  press() { if (st.ph === 'done') { if (st.t > 1.5) this.start(); return; } st.run = true; st.r += 1.25; st.v += .5; pay(0, .35); if (vit.slip) st.r = 0; }, // r = 1초에 누르는 횟수
   release() {},
   tick(dt) { st.t += dt; st.r *= Math.exp(-dt / .8);
     if (st.ph === 'go') { // 빨리 눌러도 속도는 덜 오르고 심박수는 훨씬 빨리 오름
-      if (vit.gas) st.r = 0; const want = 7 * (1 - Math.exp(-st.r / 3.2)) * (vit.hr > 175 ? .85 : 1); st.v += (want - st.v) * Math.min(1, dt * 1.6); pay(.55 * st.r ** 1.5 * dt);
+      if (vit.gas) st.r = 0; const want = 16 * (1 - Math.exp(-st.r / 3.6)) * (vit.hr > 175 ? .85 : 1); st.v += (want - st.v) * Math.min(1, dt * (st.r > 1 ? 4 : 1.2)); pay(.85 * st.r ** 1.5 * dt);
       if (st.run) st.time += dt; st.m += st.v * dt; if (wod) count(st.v * dt); mark(st.r / 9); fan.rotation.x += dt * st.v * 5;
-      st.cyc = (st.cyc + dt * (st.v > .3 ? .25 + st.v * .085 : 0)) % 1; st.s = st.cyc < .4 ? ease(st.cyc / .4) : 1 - ease((st.cyc - .4) / .6);
+      st.cyc = (st.cyc + dt * (st.v > .3 ? .35 + st.v * .07 : 0)) % 1; st.s = st.cyc < .4 ? ease(st.cyc / .4) : 1 - ease((st.cyc - .4) / .6);
       if (!wod && st.m >= 250) { st.ph = 'done'; st.t = 0; const s = Math.round(st.time * 10) / 10, pr = record('row', s, true); say((pr ? '신기록 ' : '완주 ') + fmtTime(s), pr); gauge(''); }
       showVal(); }
     else { st.s = Math.max(0, st.s - dt); fan.rotation.x += dt * 5 * Math.exp(-st.t); }
@@ -610,7 +625,7 @@ const ideal = t => {
   if (t.k === 'dead') { const k = heavyAt('dead', t.w); return t.n * (mix(1.15, 2, k) + 1.05); }
   if (t.k === 'clean' || t.k === 'snatch') { const k = heavyAt(t.k, t.w); return t.n * ((t.k === 'clean' ? mix(1.15, 1.45, k) : mix(1.45, 1.9, k)) + 1.5 + .3 * k); }
   if (t.k === 'box') { const lo = boxTop(t.w) + .3; return t.n * ((lo - .1) / 2.05 / .85 + .5 + lo * .13 + .75); }
-  return t.k === 'wall' ? t.n * 2 : 2 + t.n / 4.9;
+  return t.k === 'wall' ? t.n * 2 : 1.5 + t.n / 10;
 };
 // 한 라운드에 걸리는 시간: 운동 + 다음 기구까지 걷기
 const roundTime = moves => moves.reduce((sum, m, i) => { const a = HOME[moves[(i || moves.length) - 1].k].out, b = HOME[m.k].at; return sum + ideal(m) + Math.hypot(b[0] - a[0], b[1] - a[1]) / 4.1 + 1; }, 0);
@@ -618,21 +633,23 @@ const TYPE = { time: 'For Time', amrap: 'AMRAP', emom: 'EMOM' };
 /* time : 정해진 라운드를 제한 시간 안에 끝내기
    amrap: 정해진 시간 동안 계속 돌기, 목표 라운드를 넘기면 성공
    emom : 1분마다 정해진 양을 끝내고 남은 시간은 휴식, 한 번이라도 못 끝내면 실패 */
+const MOST = 5, MOSTROW = 150; // 한 운동을 한 번에 가장 많이 하는 양
 const makeWod = (lv, type = 'time') => {
   const open = ORDER.slice(0, openCount(lv)), fresh = lv > 0 && lv <= ORDER.length - 2 ? open[open.length - 1] : null; // 막 열린 기구는 꼭 넣음
-  const rounds = type === 'amrap' ? rnd(3, 4) : type === 'emom' ? (lv < 3 ? 2 : 3) : lv >= 2 && Math.random() < .5 ? 2 : 1;
-  const size = Math.min(open.length, type === 'emom' || lv === 0 ? 2 : type === 'amrap' || rounds === 2 ? rnd(2, 3) : 3 + (lv > 3 ? 1 : 0));
+  const rounds = type === 'amrap' ? rnd(3, 4) : type === 'emom' ? (lv < 3 ? 2 : 3) : 2 + (lv > 1 ? rnd(0, 1) : 0) + (lv > 5 ? 1 : 0);
+  const size = Math.min(open.length, lv === 0 ? 2 : type === 'time' && rounds > 3 ? 2 : rnd(2, 3) + (type === 'emom' && lv > 2 ? 1 : 0));
   let pick = open.slice().sort(() => Math.random() - .5); if (fresh) pick = [fresh, ...pick.filter(k => k !== fresh)];
   let bars = 0; pick = pick.filter(k => !BARS.includes(k) || ++bars < 3).slice(0, size); for (let i = pick.length; i > 1;) { const j = Math.floor(Math.random() * i--); [pick[i], pick[j]] = [pick[j], pick[i]]; }
-  const slack = Math.max(1.12, 1.16 - lv * .02 + (lv > 2 ? .08 : 0) + (type === 'time' && lv > 1 ? .1 : 0)), vol = type === 'amrap' ? .6 : Math.min(1.7, 1 + lv * .1) / (rounds === 2 ? 1.5 : 1), N = (a, b) => Math.max(2, Math.round(rnd(a, b) * vol));
-  const moves = pick.map(k => k === 'dead' ? { k, n: N(4, 7), w: by(Math.min(170, 70 + lv * 12 + rnd(-1, 2) * 10), 10) }
+  const slack = Math.max(1.12, 1.16 - lv * .02 + (lv > 2 ? .08 : 0) + (type === 'time' && lv > 1 ? .1 : 0)), N = (a, b) => rnd(a, b);
+  const moves = pick.map(k => k === 'dead' ? { k, n: N(3, MOST), w: by(Math.min(170, 70 + lv * 12 + rnd(-1, 2) * 10), 10) }
     : k === 'clean' ? { k, n: N(3, 5), w: by(Math.min(130, 45 + lv * 8 + rnd(0, 2) * 10), 10) } : k === 'snatch' ? { k, n: N(2, 4), w: by(Math.min(100, 16 + lv * 6 + rnd(0, 2) * 10), 10) }
-    : k === 'box' ? { k, n: N(4, 7), w: by(Math.min(105, 55 + lv * 5 + rnd(0, 3) * 5), 5) }
-    : k === 'wall' ? { k, n: N(6, 11), w: lv < 3 ? 6 : lv < 7 ? [6, 9][rnd(0, 1)] : [9, 12][rnd(0, 1)] } : { k, n: by(rnd(10, 16) * 10 * vol, 10) });
+    : k === 'box' ? { k, n: N(3, MOST), w: by(Math.min(105, 55 + lv * 5 + rnd(0, 3) * 5), 5) }
+    : k === 'wall' ? { k, n: N(4, MOST), w: lv < 3 ? 6 : lv < 7 ? [6, 9][rnd(0, 1)] : [9, 12][rnd(0, 1)] } : { k, n: rnd(8, 15) * 10 });
   let cap;
   if (type === 'emom') { // 1분이 빠듯하게 차도록 개수를 맞춤
-    const goal = 60 / (slack + .16), unit = m => m.k === 'row' ? 10 : 1;
-    for (let i = 0; i < 60; i++) { const t = roundTime(moves), m = moves[i % moves.length], add = ideal({ ...m, n: m.n + unit(m) }) - ideal(m); if (t + add <= goal) m.n += unit(m); else if (t > goal && m.n > 2 * unit(m)) m.n -= unit(m); }
+    const goal = 60 / (slack + .16), unit = m => m.k === 'row' ? 10 : 1, most = m => m.k === 'row' ? MOSTROW : MOST;
+    const fitMinute = () => { for (let i = 0; i < 80; i++) { const t = roundTime(moves), m = moves[i % moves.length], add = ideal({ ...m, n: m.n + unit(m) }) - ideal(m); if (t + add <= goal && m.n < most(m)) m.n += unit(m); else if (t > goal && m.n > 2 * unit(m)) m.n -= unit(m); } };
+    fitMinute(); if (moves.length === 2 && roundTime(moves) < goal * .85) { moves.push(...moves.map(m => ({ ...m, n: m.k === 'row' ? 60 : 2 }))); fitMinute(); } // 두 종목뿐이면 번갈아 두 번
     cap = 60;
   } else cap = roundTime(moves) * rounds * slack;
   if (type === 'amrap') cap = Math.ceil(cap / 5) * 5;
@@ -768,7 +785,7 @@ addEventListener('resize', resize); resize();
 const camera = (dt, snap) => {
   const as = W / Hh, tall = as < 1, wide = Math.max(1, (1 / as) ** .62); let d = 14.5 * wide, ox = 0, oy = 0; const V0 = CAMD;
   if (mode === 'start') { aim.set(pos.x, 1.08, pos.z); d = tall ? Math.max(8, 2.7 / (2 * Math.tan(PI / 12) * (1 - $('start').offsetHeight / Hh))) : 6.8; if (tall) oy = $('start').offsetHeight / 2; else ox = -$('start').offsetWidth / 2; }
-  else if (mode === 'work') { aim.copy(world(work.g, ...work.look)); d = work.dist * (tall ? wide * 1.05 : Math.max(1, 560 / Hh)); oy = tall ? Hh * (work.press2 ? .17 : .05) : 0; ox = tall ? W * .07 : work.press2 ? -W * .07 : 0; if (tall && work.press2) d *= 1.1; }
+  else if (mode === 'work') { aim.copy(world(work.g, ...work.look)); d = work.dist * (tall ? wide * 1.05 : Math.max(1, 560 / Hh)); oy = tall ? Hh * (work.press2 ? (wod ? .09 : .17) : .05) : 0; ox = tall ? W * .07 : work.press2 ? -W * .07 : 0; if (tall && work.press2) d *= 1.1; }
   else if (mode === 'edit') { aim.set(0, .6, tall ? -.5 : -.3); d = tall ? Math.max(18.5 / (.536 * as), 46) : Math.max(23 / (.536 * as), 36); oy = Hh * (tall ? .07 : .11); }
   else if (mode === 'board') { aim.copy(boardSpot.view[0]); d = Math.max(6.2, 4.4 / (2 * Math.tan(PI / 12) * as)); }
   else aim.set(clamp(pos.x, -6.5, 6), .8, clamp(pos.z, -4.5, 5));
@@ -845,5 +862,5 @@ const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({ on: mode !== 'start', x: pos.x, z: pos.z }));
 hot && hot.ready ? hot.ready(boot) : boot(hot && hot.data);
 if (document.fonts) Promise.all([document.fonts.load('100px "Black Han Sans"', '오픈짐'), document.fonts.load('80px "Nanum Pen Script"', '내 PR깬와드클린스내치데드리프트박스점프로잉월볼연속아직개'), document.fonts.load('700 80px "IBM Plex Sans KR"', '0:1')]).then(() => { lettering.redo(); board.redo(); clock.redo(); }, () => {});
-if (location.hash === '#test') window.gym = { shotLoad() { load(save.set[work.k]); work.ready(); showVal(); }, shot(dt, draw) { step(dt); camera(dt || .001); if (draw) { tags(); renderer.render(scene, cam); } }, save, pos, get st() { return st; }, get mode() { return mode; }, get near() { return near && near.name; }, press, release, press2, vit, stuck, step, BARS, heavyAt, solid, SPOTS, makeWod, ideal, keys, get wod() { return wod; }, task, layNow, put, clash, foot, LAY, cam, layOpen, startWith(t) { nextWod = makeWod(save.wod.lv, t); mode = 'walk'; wodCard(); }, get next() { return nextWod; }, board: boardSpot, info: () => renderer.info.render };
+if (location.hash === '#test') window.gym = { shotLoad() { load(save.set[work.k]); work.ready(); showVal(); }, shot(dt, draw) { step(dt); camera(dt || .001); if (draw) { tags(); renderer.render(scene, cam); } }, save, pos, get st() { return st; }, get mode() { return mode; }, get near() { return near && near.name; }, press, release, press2, vit, get held() { return held; }, stuck, step, BARS, heavyAt, solid, SPOTS, makeWod, ideal, keys, get wod() { return wod; }, task, layNow, put, clash, foot, LAY, cam, layOpen, startWith(t) { nextWod = makeWod(save.wod.lv, t); mode = 'walk'; wodCard(); }, get next() { return nextWod; }, board: boardSpot, info: () => renderer.info.render };
 }
